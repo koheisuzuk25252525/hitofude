@@ -1,0 +1,113 @@
+name: iOS play recording
+
+# ヒトフデ（iOS）の「きょうの1問」を解くプレイ動画と画面写真を、
+# クラウドの Mac のシミュレーター（iPhone と iPad）で収録する。
+# 収録するアプリのソースは source_ref から取り出し、そのコピーにだけ
+# 収録用の UI テストを足す。どのブランチのアプリのコードも変更しない。
+# 使い方は scripts/play-recording/README.md を参照。
+
+on:
+  workflow_dispatch:
+    inputs:
+      devices:
+        description: 収録する機種
+        type: choice
+        options: [all, iphone, ipad]
+        default: all
+      source_ref:
+        description: 収録するアプリのソース（ブランチ名・タグ・コミット）
+        type: string
+        default: ci/xcode-cloud-build6
+      appearance:
+        description: 画面の明るさ（light＝ライト、dark＝ダーク）
+        type: choice
+        options: [light, dark]
+        default: light
+  schedule:
+    # 毎週月曜 10:17（日本時間）。UTC でも同じ日付になる時間帯にしている。
+    - cron: '17 1 * * 1'
+  push:
+    # 収録の仕組みを変えたときは、そのブランチで試し撮りする。
+    paths:
+      - 'scripts/play-recording/**'
+      - '.github/workflows/ios-play-recording.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-play-recording-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: 収録 - ${{ matrix.family }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        family: ${{ fromJSON((inputs.devices || 'all') == 'all' && '["iphone","ipad"]' || format('["{0}"]', inputs.devices)) }}
+    env:
+      SOURCE_REF: ${{ inputs.source_ref || 'ci/xcode-cloud-build6' }}
+      APPEARANCE: ${{ inputs.appearance || 'light' }}
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - name: 収録の道具を取り出す
+        uses: actions/checkout@v4
+        with:
+          path: tools
+          persist-credentials: false
+      - name: 収録するアプリのソースを取り出す
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          path: source
+          persist-credentials: false
+      - name: 録画しながら、きょうの1問を解く
+        run: |
+          bash tools/scripts/play-recording/record.sh \
+            "$GITHUB_WORKSPACE/source" "$FAMILY" "$GITHUB_WORKSPACE/recording" "$APPEARANCE"
+      - name: アプリ本体が変わっていないことを確かめる
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD -- ios/Hitofude ios/HitofudeTests
+      - name: 結果をまとめる
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib, os
+          path = pathlib.Path('recording/summary.json')
+          print(f"## 収録の結果（{os.environ['FAMILY']}）\n")
+          print(f"- 収録したソース: `{os.environ['SOURCE_REF']}`")
+          if not path.exists():
+              print('- summary.json がありません。ログを見てください。')
+              raise SystemExit
+          summary = json.loads(path.read_text())
+          video = summary.get('X用の動画')
+          print(f"- テスト成功: {'はい' if summary['テスト成功'] else 'いいえ'}")
+          print(f"- 収録した日（日本時間）: {summary['収録した日（日本時間）']}")
+          print(f"- シミュレーター: {' / iOS '.join(summary.get('シミュレーター') or [])}")
+          if video:
+              print(f"- X用の動画: {video['file']}（{video['width']}×{video['height']}、{video['seconds']}秒、{video['megabytes']}MB）")
+          print(f"- 画面写真: {', '.join(pathlib.Path(s['file']).name for s in summary['画面写真']) or 'なし'}")
+          for problem in summary['気になる点']:
+              print(f"- 気になる点: {problem}")
+          print('\n動画と画面写真は、このページ下の Artifacts からダウンロードできます。')
+          PY
+      - name: 動画と画面写真を保存する
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hitofude-play-${{ matrix.family }}-${{ github.run_number }}
+          path: |
+            recording/hitofude-*.mp4
+            recording/raw.mp4
+            recording/screenshots/
+            recording/summary.json
+            recording/marks.jsonl
+            recording/*.log
+            recording/*.txt
+            recording/Recording.xcresult/
+          if-no-files-found: warn
+          retention-days: 30
