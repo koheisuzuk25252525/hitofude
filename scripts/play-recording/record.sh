@@ -54,9 +54,11 @@ note "機種: $(sed -n 3p "$output/device-choice.txt") / iOS $(sed -n 4p "$outpu
 device="$(xcrun simctl create "Hitofude Recording $family" "$device_type" "$runtime")"
 recorder_pid=""
 cleanup() {
+  local status=$?
   if [ -n "$recorder_pid" ]; then kill -INT "$recorder_pid" 2>/dev/null || true; wait "$recorder_pid" 2>/dev/null || true; fi
   xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
   xcrun simctl delete "$device" >/dev/null 2>&1 || true
+  exit "$status" # 後片付けで終了コードが 0 に変わらないようにする
 }
 trap cleanup EXIT
 destination="platform=iOS Simulator,id=$device,arch=$(uname -m)"
@@ -100,8 +102,10 @@ set -e
 kill -INT "$recorder_pid" 2>/dev/null || true
 wait "$recorder_pid" 2>/dev/null || true
 recorder_pid=""
-note "テストの結果: $test_status（0 なら成功）"
-grep -E "error:|failed|passed|Executed" "$output/test.log" | tail -15 || true
+note "テストの結果: ${test_status}（0 なら成功）"
+echo "::group::テストの記録（最後の 40 行）"
+tail -40 "$output/test.log" || true
+echo "::endgroup::"
 
 # --- 画面写真（テストの添付ファイル）を取り出す
 if [ -d "$output/Recording.xcresult" ]; then
