@@ -167,9 +167,8 @@ enum HitofudeLinks {
     static let privacy = URL(string: site + "privacy.html")!
     static let support = URL(string: site + "support.html")!
     static let letterPage = site + "letter.html"
-    static let feedbackEmail = "minnano.idea.game@gmail.com"
-    /// 不具合・感想の Google フォーム。空にすると、ゲーム用メールへ送る。
-    static let feedbackForm = "https://docs.google.com/forms/d/e/1FAIpQLSfTL588xw2OuYpiyKbB4_TfbRErp8OAjiPblSyufe8CBvb3hA/viewform"
+    /// 不具合・感想の送り先（Google フォームだけ）。
+    static let feedbackForm = URL(string: "https://docs.google.com/forms/d/e/1FAIpQLSfTL588xw2OuYpiyKbB4_TfbRErp8OAjiPblSyufe8CBvb3hA/viewform")!
 }
 
 /// Friendly, self-reported time challenges. Shared HTTPS links also work with the Web format.

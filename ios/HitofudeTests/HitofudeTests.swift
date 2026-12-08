@@ -1517,23 +1517,16 @@ final class PublicLinkTests: XCTestCase {
         XCTAssertEqual(HitofudeLinks.privacy.absoluteString, "https://minnano-idea.github.io/hitofude/privacy.html")
         XCTAssertEqual(HitofudeLinks.support.absoluteString, "https://minnano-idea.github.io/hitofude/support.html")
         XCTAssertEqual(LetterDestination.compose.webURL.absoluteString, "https://minnano-idea.github.io/hitofude/letter.html?inApp=1")
-        let report = FeedbackDestination(category: "不具合", report: "x")
+        let report = FeedbackDestination()
         XCTAssertEqual(report.title, "フォームで送る")
         XCTAssertEqual(report.url.absoluteString, "https://docs.google.com/forms/d/e/1FAIpQLSfTL588xw2OuYpiyKbB4_TfbRErp8OAjiPblSyufe8CBvb3hA/viewform")
     }
 
-    func testFeedbackFallsBackToTheGameMailboxUntilAFormIsSet() throws {
-        let mail = FeedbackDestination(category: "不具合", report: "【不具合】\n止まった", form: "")
-        XCTAssertEqual(mail.title, "メールで送る")
-        XCTAssertEqual(mail.url.scheme, "mailto")
-        let components = try XCTUnwrap(URLComponents(url: mail.url, resolvingAgainstBaseURL: false))
-        XCTAssertEqual(components.path, "minnano.idea.game@gmail.com")
-        XCTAssertEqual(components.queryItems?.first(where: { $0.name == "body" })?.value, "【不具合】\n止まった")
-        XCTAssertFalse(mail.url.absoluteString.contains("github"))
-
-        let form = FeedbackDestination(category: "不具合", report: "x", form: "https://forms.gle/example")
-        XCTAssertEqual(form.title, "フォームで送る")
-        XCTAssertEqual(form.url.absoluteString, "https://forms.gle/example")
-        XCTAssertEqual(FeedbackDestination(category: "不具合", report: "x", form: "http://forms.gle/x").title, "メールで送る")
+    func testFeedbackGoesOnlyToTheForm() {
+        let report = FeedbackDestination()
+        XCTAssertEqual(report.url.scheme, "https")
+        XCTAssertEqual(report.url.host, "docs.google.com")
+        XCTAssertFalse(report.url.absoluteString.contains("mailto"))
+        XCTAssertFalse(report.footer.contains("メール"))
     }
 }

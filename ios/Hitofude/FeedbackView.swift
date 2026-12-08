@@ -8,7 +8,7 @@ struct FeedbackView: View {
     private let categories = ["不具合", "操作しづらい", "難しすぎる", "よかった", "その他"]
 
     private var report: String { "【\(category)】\n\(note)\n\n\(context)" }
-    private var destination: FeedbackDestination { FeedbackDestination(category: category, report: report) }
+    private let destination = FeedbackDestination()
 
     var body: some View {
         NavigationStack {
@@ -64,27 +64,9 @@ struct AnalyticsSettingsView: View {
     }
 }
 
-/// Where the player sends a report. Nothing is sent automatically; the player chooses to open it.
+/// Where the player sends a report: the game's Google Form only. Nothing is sent automatically.
 struct FeedbackDestination {
-    let title: String
-    let url: URL
-    let footer: String
-
-    init(category: String, report: String, form: String = HitofudeLinks.feedbackForm,
-         email: String = HitofudeLinks.feedbackEmail) {
-        if let formURL = URL(string: form), formURL.scheme == "https" {
-            title = "フォームで送る"
-            url = formURL
-            footer = "自動送信はしません。「報告文を共有・コピー」でコピーしてから、フォームに貼り付けてください。"
-        } else {
-            var mail = URLComponents()
-            mail.scheme = "mailto"
-            mail.path = email
-            mail.queryItems = [URLQueryItem(name: "subject", value: "ヒトフデ iOS：\(category)"),
-                               URLQueryItem(name: "body", value: report)]
-            title = "メールで送る"
-            url = mail.url ?? URL(string: "mailto:" + email)!
-            footer = "自動送信はしません。送る前にメールの内容を確認できます。"
-        }
-    }
+    let title = "フォームで送る"
+    let url = HitofudeLinks.feedbackForm
+    let footer = "自動送信はしません。「報告文を共有・コピー」でコピーしてから、フォームに貼り付けてください。"
 }
