@@ -4,7 +4,7 @@
 <dict>
     <key>CFBundleURLTypes</key>
     <array><dict>
-        <key>CFBundleURLName</key><string>com.koheisuzuk25252525.hitofude.letter</string>
+        <key>CFBundleURLName</key><string>hitofude.letter</string>
         <key>CFBundleURLSchemes</key><array><string>hitofude</string></array>
     </dict></array>
 	<key>GADApplicationIdentifier</key>

@@ -289,8 +289,8 @@ struct GameView: View {
                     Text("ひとつ前のマスへ戻ると、1手取り消せます。マスを順にタップしても遊べます。")
                     Text("難易度は盤面の上で選べます。効果音は画面上のスピーカーで切り替えます。消音モード中は鳴りません。")
                     Text("ヒントは1問につき3回。やり直しても回数は戻りません。使い切った後は、任意の広告1回で、次の数字まで最大6マスの道を案内します。追加の広告で何度でも使え、案内済みの区間は無料で見直せます。広告表示にはGoogleへの通信が必要です。道案内使用時は自己ベストの対象外です。")
-                    Link("プライバシーポリシー", destination: URL(string: "https://koheisuzuk25252525.github.io/hitofude/privacy.html")!)
-                    Link("サポート・お問い合わせ", destination: URL(string: "https://koheisuzuk25252525.github.io/hitofude/support.html")!)
+                    Link("プライバシーポリシー", destination: HitofudeLinks.privacy)
+                    Link("サポート・お問い合わせ", destination: HitofudeLinks.support)
                     Text("バージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")（\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")）")
                         .font(.footnote).foregroundStyle(.secondary)
                     Spacer()
@@ -1288,7 +1288,7 @@ struct PlayScreenLayout: Layout {
 // Safari keeps the web sharing flow and browser privacy controls intact.
 // Recipients use the same HTTPS page without needing TestFlight or an account.
 private struct PuzzleLetterView: UIViewControllerRepresentable {
-    var url = URL(string: "https://koheisuzuk25252525.github.io/hitofude/letter.html?inApp=1")!
+    var url = URL(string: HitofudeLinks.letterPage + "?inApp=1")!
     @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(onClose: { dismiss() }) }

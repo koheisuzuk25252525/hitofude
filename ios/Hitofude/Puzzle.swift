@@ -158,6 +158,20 @@ enum PuzzleGenerator {
     }
 }
 
+/// Public addresses. Links shared before 1.0 (7) used the legacy host, so it is still accepted.
+enum HitofudeLinks {
+    static let host = "minnano-idea.github.io"
+    static let legacyHosts: Set<String> = ["koheisuzuk25252525.github.io"]
+    static let acceptedHosts: Set<String> = legacyHosts.union([host])
+    static let site = "https://minnano-idea.github.io/hitofude/"
+    static let privacy = URL(string: site + "privacy.html")!
+    static let support = URL(string: site + "support.html")!
+    static let letterPage = site + "letter.html"
+    static let feedbackEmail = "minnano.idea.game@gmail.com"
+    /// 不具合・感想の Google フォーム。空のあいだは、ゲーム用メールへ送る。
+    static let feedbackForm = ""
+}
+
 /// Friendly, self-reported time challenges. Shared HTTPS links also work with the Web format.
 struct Challenge: Codable, Equatable, Sendable {
     let mode: GameMode
@@ -168,14 +182,14 @@ struct Challenge: Codable, Equatable, Sendable {
     var isValid: Bool { mode != .tutorial && (0...604_800).contains(seconds) }
     var url: URL {
         let code = Self.codes.first(where: { $0.value == mode })?.key ?? "m"
-        return URL(string: "https://koheisuzuk25252525.github.io/hitofude/#c-\(code)-\(seed)-\(seconds)")!
+        return URL(string: HitofudeLinks.site + "#c-\(code)-\(seed)-\(seconds)")!
     }
 
     static func parse(_ text: String) -> Challenge? {
         guard text.utf8.count <= 4096 else { return nil }
         for token in text.split(whereSeparator: { $0.isWhitespace }) {
             guard let components = URLComponents(string: String(token)),
-                  components.scheme == "https", components.host == "koheisuzuk25252525.github.io",
+                  components.scheme == "https", let host = components.host, HitofudeLinks.acceptedHosts.contains(host),
                   components.path == "/hitofude/", components.user == nil, components.password == nil,
                   components.port == nil, components.query == nil,
                   let fragment = components.fragment else { continue }
@@ -285,12 +299,12 @@ struct LetterDestination: Identifiable {
     let id = UUID()
     let webURL: URL
     static var compose: LetterDestination {
-        LetterDestination(webURL: URL(string: "https://koheisuzuk25252525.github.io/hitofude/letter.html?inApp=1")!)
+        LetterDestination(webURL: URL(string: HitofudeLinks.letterPage + "?inApp=1")!)
     }
     private init(webURL: URL) { self.webURL = webURL }
 
     init?(url: URL) {
-        let isWeb = url.scheme == "https" && url.host == "koheisuzuk25252525.github.io" && url.path == "/hitofude/letter.html" && url.port == nil
+        let isWeb = url.scheme == "https" && url.host.map(HitofudeLinks.acceptedHosts.contains) == true && url.path == "/hitofude/letter.html" && url.port == nil
         let isApp = url.scheme == "hitofude" && url.host == "letter" && (url.path.isEmpty || url.path == "/") && url.port == nil
         guard (isWeb || isApp), url.user == nil, url.password == nil,
               let fragment = url.fragment, fragment.hasPrefix("letter="), fragment.utf8.count <= 8191 else { return nil }
@@ -305,7 +319,7 @@ struct LetterDestination: Identifiable {
               payload.text.utf16.count <= 6000, payload.v == 2 || payload.text.count <= 9,
               payload.from.unicodeScalars.count <= 20,
               !(payload.text + payload.from).unicodeScalars.contains(where: { $0.value < 32 && $0.value != 9 || $0.value == 127 }) else { return nil }
-        var target = URLComponents(string: "https://koheisuzuk25252525.github.io/hitofude/letter.html")!
+        var target = URLComponents(string: HitofudeLinks.letterPage)!
         target.queryItems = [URLQueryItem(name: "inApp", value: "1")]
         target.fragment = fragment
         guard let targetURL = target.url else { return nil }

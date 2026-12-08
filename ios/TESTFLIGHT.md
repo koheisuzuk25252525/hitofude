@@ -39,8 +39,8 @@ Apple IDのパスワード、証明書、秘密鍵をリポジトリやチャッ
 3. [DEVICE_TESTING.md](DEVICE_TESTING.md) の中断・復帰、ヒント、共有、鬼、VoiceOverを確認し、端末名・OS・コミット・結果を記録する。現在の実機欄は未実施。
 4. iPhoneとiPadを対象にしている。小さいiPhone、iPad、文字拡大、縦横の表示を確認する。iPadを検証できないまま対応済みとは扱わない。
 5. Pagesの公開後、次のURLが開けることと、記載内容が実際の運用に合っていることを確認する。
-   - Privacy Policy URL: https://koheisuzuk25252525.github.io/hitofude/privacy.html
-   - Support URL: https://koheisuzuk25252525.github.io/hitofude/support.html
+   - Privacy Policy URL: https://minnano-idea.github.io/hitofude/privacy.html
+   - Support URL: https://minnano-idea.github.io/hitofude/support.html
 
 これらのページはこのPRがマージされ、Pagesのデプロイが成功してから公開される。現時点の問い合わせ先は公開GitHub Issues。専用メールを使う場合は公開前にページを変更する。
 
@@ -147,3 +147,15 @@ Google Mobile Ads 12.14.0 と Google 公式のテストIDのみを使います�
 - 未インストール時はWebで遊べます。`letter-links.js` の `appStoreURL` に実在する公開App Store URL、または `testFlightURL` に所有者から提供された公開招待リンクを設定した場合だけ、対応する入手ボタンが表示されます。未公開アプリのApp Store URLは推測しません。
 - 新規インストール後に手紙を自動復元するDeferred Deep Linkは実装していません。インストール後に元の手紙リンクをもう一度開きます。
 - 実機では「アプリ未起動」「起動中」「手紙画面を開いている最中」「初回チュートリアル中」のそれぞれで、メッセージアプリから手紙リンクを開き、本文が保持されることを確認します。未インストール端末ではWeb表示と入手ボタンを確認します。
+
+
+## 公開用URLへの切り替え（1.0 / Build 7）
+
+1.0（6）の審査通過後、アプリ内のURLを作者名の入らない `minnano-idea.github.io` に替えました。
+
+- 挑戦リンク・手紙・プライバシーポリシー・サポートのリンク先は `https://minnano-idea.github.io/hitofude/`。URLは `Puzzle.swift` の `HitofudeLinks` にまとめています。
+- 1.0（6）以前に共有された `koheisuzuk25252525.github.io` の挑戦リンク・手紙リンクも、引き続きアプリで開けます（開いた手紙は新しいページで表示します）。
+- entitlementsの Associated Domains は `applinks:minnano-idea.github.io` と `applinks:koheisuzuk25252525.github.io` の2つです。Xcodeの自動署名でプロファイルが更新されることを確認してからArchiveします。
+- AASAファイルは `minnano-idea/minnano-idea.github.io` の `.well-known/apple-app-site-association` と `apple-app-site-association`（ドメイン直下）に置きます。旧ドメイン側のファイル（`koheisuzuk25252525/koheisuzuk25252525.github.io`）は消さないでください。
+- 「不具合・感想を送る」は、`HitofudeLinks.feedbackForm` にGoogleフォームのURLを入れるとフォームを開きます。空のあいだは `minnano.idea.game@gmail.com` 宛てのメールを作ります。
+- App Store Connectのプライバシーポリシー URL・サポート URL（必要ならマーケティング URL）も新しいURLに替えます。

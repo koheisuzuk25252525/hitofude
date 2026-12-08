@@ -502,13 +502,21 @@ final class HitofudeTests: XCTestCase {
             XCTAssertEqual(Challenge.parse(challenge.url.absoluteString), challenge)
             XCTAssertEqual(Challenge.parse("このタイムに挑戦！\n\(challenge.url.absoluteString)"), challenge)
         }
-        let base = "https://koheisuzuk25252525.github.io/hitofude/"
+        XCTAssertEqual(Challenge(mode: .easy, seed: 7, seconds: 20).url.absoluteString,
+                       "https://minnano-idea.github.io/hitofude/#c-e-7-20")
+        // Links shared before 1.0 (7) used the legacy host; they must keep working.
+        XCTAssertEqual(Challenge.parse("https://koheisuzuk25252525.github.io/hitofude/#c-h-9-61"),
+                       Challenge(mode: .hard, seed: 9, seconds: 61))
+        let base = "https://minnano-idea.github.io/hitofude/"
         for link in ["\(base)#c-x-1-20", "\(base)#c-e-4294967296-20",
                      "\(base)#c-e-1--20", "\(base)#c-e-1-604801",
                      "\(base)#c-e--20", "\(base)#c-e-1-nan",
                      "\(base)#c-e-1-20-extra", "\(base)?x=1#c-e-1-20",
                      "https://example.com/hitofude/#c-e-1-20",
                      "https://koheisuzuk25252525.github.io.evil.example/hitofude/#c-e-1-20",
+                     "https://minnano-idea.github.io.evil.example/hitofude/#c-e-1-20",
+                     "http://minnano-idea.github.io/hitofude/#c-e-1-20",
+                     "https://minnano-idea.github.io/other/#c-e-1-20",
                      "file:///hitofude/#c-e-1-20", String(repeating: "x", count: 4097)] {
             XCTAssertNil(Challenge.parse(link), link)
         }
@@ -1468,23 +1476,28 @@ private final class TestAdConsent: AdConsentProviding {
 }
 
 final class LetterLinkTests: XCTestCase {
-    private func link(text: String = "いつもありがとう", version: Int = 2, prefix: String = "https://koheisuzuk25252525.github.io/hitofude/letter.html") throws -> URL {
+    private func link(text: String = "いつもありがとう", version: Int = 2, prefix: String = "https://minnano-idea.github.io/hitofude/letter.html") throws -> URL {
         let data = try JSONSerialization.data(withJSONObject: ["v":version,"text":text,"from":"友だち","puzzle":2])
         let payload = data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         return try XCTUnwrap(URL(string: prefix + "#letter=" + payload))
     }
     func testHTTPSAndAppLinksKeepTheWholeLetter() throws {
-        for prefix in ["https://koheisuzuk25252525.github.io/hitofude/letter.html", "hitofude://letter"] {
+        for prefix in ["https://minnano-idea.github.io/hitofude/letter.html",
+                       "https://koheisuzuk25252525.github.io/hitofude/letter.html", "hitofude://letter"] {
             let source = try link(text: "いつもありがとう。また遊びに行こうね。", prefix: prefix)
             let destination = try XCTUnwrap(LetterDestination(url: source))
             XCTAssertEqual(destination.webURL.fragment, source.fragment)
-            XCTAssertEqual(destination.webURL.host, "koheisuzuk25252525.github.io")
+            // Old letters open on the new public page.
+            XCTAssertEqual(destination.webURL.host, "minnano-idea.github.io")
+            XCTAssertEqual(destination.webURL.path, "/hitofude/letter.html")
             XCTAssertEqual(URLComponents(url: destination.webURL, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "inApp", value: "1")])
         }
         XCTAssertNotNil(LetterDestination(url: try link(version: 1)))
     }
     func testRejectsOtherRoutesAndMalformedPayloads() throws {
-        for prefix in ["https://example.com/hitofude/letter.html", "http://koheisuzuk25252525.github.io/hitofude/letter.html", "hitofude://other", "https://koheisuzuk25252525.github.io/other.html"] {
+        for prefix in ["https://example.com/hitofude/letter.html", "http://koheisuzuk25252525.github.io/hitofude/letter.html", "hitofude://other", "https://koheisuzuk25252525.github.io/other.html",
+                       "http://minnano-idea.github.io/hitofude/letter.html", "https://minnano-idea.github.io/other.html",
+                       "https://minnano-idea.github.io.evil.example/hitofude/letter.html"] {
             XCTAssertNil(LetterDestination(url: try link(prefix: prefix)))
         }
         for value in ["hitofude://letter", "hitofude://letter#letter=broken", "hitofude://letter#letter=" + String(repeating: "a", count: 8200)] {
@@ -1494,5 +1507,28 @@ final class LetterLinkTests: XCTestCase {
         XCTAssertNil(LetterDestination(url: try link(version: 3)))
         XCTAssertNil(LetterDestination(url: try link(text: "あ\nい")))
         XCTAssertNil(LetterDestination(url: try link(text: String(repeating: "あ", count: 10), version: 1)))
+    }
+}
+
+final class PublicLinkTests: XCTestCase {
+    func testPublicPagesUseTheGameSite() {
+        XCTAssertEqual(HitofudeLinks.privacy.absoluteString, "https://minnano-idea.github.io/hitofude/privacy.html")
+        XCTAssertEqual(HitofudeLinks.support.absoluteString, "https://minnano-idea.github.io/hitofude/support.html")
+        XCTAssertEqual(LetterDestination.compose.webURL.absoluteString, "https://minnano-idea.github.io/hitofude/letter.html?inApp=1")
+    }
+
+    func testFeedbackFallsBackToTheGameMailboxUntilAFormIsSet() throws {
+        let mail = FeedbackDestination(category: "不具合", report: "【不具合】\n止まった", form: "")
+        XCTAssertEqual(mail.title, "メールで送る")
+        XCTAssertEqual(mail.url.scheme, "mailto")
+        let components = try XCTUnwrap(URLComponents(url: mail.url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.path, "minnano.idea.game@gmail.com")
+        XCTAssertEqual(components.queryItems?.first(where: { $0.name == "body" })?.value, "【不具合】\n止まった")
+        XCTAssertFalse(mail.url.absoluteString.contains("github"))
+
+        let form = FeedbackDestination(category: "不具合", report: "x", form: "https://forms.gle/example")
+        XCTAssertEqual(form.title, "フォームで送る")
+        XCTAssertEqual(form.url.absoluteString, "https://forms.gle/example")
+        XCTAssertEqual(FeedbackDestination(category: "不具合", report: "x", form: "http://forms.gle/x").title, "メールで送る")
     }
 }
