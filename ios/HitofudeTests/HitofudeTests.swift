@@ -1515,6 +1515,9 @@ final class PublicLinkTests: XCTestCase {
         XCTAssertEqual(HitofudeLinks.privacy.absoluteString, "https://minnano-idea.github.io/hitofude/privacy.html")
         XCTAssertEqual(HitofudeLinks.support.absoluteString, "https://minnano-idea.github.io/hitofude/support.html")
         XCTAssertEqual(LetterDestination.compose.webURL.absoluteString, "https://minnano-idea.github.io/hitofude/letter.html?inApp=1")
+        let report = FeedbackDestination(category: "不具合", report: "x")
+        XCTAssertEqual(report.title, "フォームで送る")
+        XCTAssertEqual(report.url.absoluteString, "https://docs.google.com/forms/d/e/1FAIpQLSfTL588xw2OuYpiyKbB4_TfbRErp8OAjiPblSyufe8CBvb3hA/viewform")
     }
 
     func testFeedbackFallsBackToTheGameMailboxUntilAFormIsSet() throws {

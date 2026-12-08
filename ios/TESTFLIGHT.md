@@ -157,5 +157,5 @@ Google Mobile Ads 12.14.0 と Google 公式のテストIDのみを使います�
 - 1.0（6）以前に共有された `koheisuzuk25252525.github.io` の挑戦リンク・手紙リンクも、引き続きアプリで開けます（開いた手紙は新しいページで表示します）。
 - entitlementsの Associated Domains は `applinks:minnano-idea.github.io` と `applinks:koheisuzuk25252525.github.io` の2つです。Xcodeの自動署名でプロファイルが更新されることを確認してからArchiveします。
 - AASAファイルは `minnano-idea/minnano-idea.github.io` の `.well-known/apple-app-site-association` と `apple-app-site-association`（ドメイン直下）に置きます。旧ドメイン側のファイル（`koheisuzuk25252525/koheisuzuk25252525.github.io`）は消さないでください。
-- 「不具合・感想を送る」は、`HitofudeLinks.feedbackForm` にGoogleフォームのURLを入れるとフォームを開きます。空のあいだは `minnano.idea.game@gmail.com` 宛てのメールを作ります。
+- 「不具合・感想を送る」は、`HitofudeLinks.feedbackForm` のGoogleフォーム（minnano.idea.game@gmail.com のアカウントで作成）を開きます。報告文は「報告文を共有・コピー」でコピーして貼り付けます。URLを空にすると `minnano.idea.game@gmail.com` 宛てのメールを作ります。
 - App Store Connectのプライバシーポリシー URL・サポート URL（必要ならマーケティング URL）も新しいURLに替えます。
