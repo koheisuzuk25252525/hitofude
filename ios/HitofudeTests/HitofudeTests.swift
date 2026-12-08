@@ -5,6 +5,179 @@ import SwiftUI
 @testable import Hitofude
 
 final class HitofudeTests: XCTestCase {
+    func testAlphabetNotationKeepsPositionsAndMapsEveryEasyCell() {
+        let letters = (1...25).map { PuzzleNotation.alphabet.symbol($0) }
+        XCTAssertEqual(letters.joined(), "ABCDEFGHIJKLMNOPQRSTUVWXY")
+        XCTAssertEqual(Set(letters).count, 25)
+        XCTAssertEqual(PuzzleNotation.alphabet.accessibleClue(7), "文字G、7番目に通るマス")
+        XCTAssertEqual(PuzzleNotation.alphabet.message("「1」から、目印の2マス目へ進んでね"), "「A」から、目印の2マス目へ進んでね")
+        XCTAssertEqual(PuzzleNotation.alphabet.message("1のマスからはじめてね"), "Aのマスからはじめてね")
+        XCTAssertEqual(PuzzleNotation.alphabet.message("そのマスは7番目に通ってね"), "そのマスは7番目に通ってね")
+        XCTAssertEqual(PuzzleNotation.numbers.symbol(7), "7")
+        XCTAssertEqual(PuzzleNotation.numbers.message("「1」からなぞってスタート"), "「1」からなぞってスタート")
+        XCTAssertEqual(PuzzleNotation.alphabet.symbol(0), "0")
+        XCTAssertEqual(PuzzleNotation.alphabet.symbol(27), "27")
+    }
+
+    func testProductionAdsRequireVerifiedProductionAndNonDebugBuild() {
+        XCTAssertEqual(AdPlacement.unitID(isDebug: true, verifiedProduction: true), AdPlacement.test)
+        XCTAssertEqual(AdPlacement.unitID(isDebug: true, verifiedProduction: false), AdPlacement.test)
+        XCTAssertEqual(AdPlacement.unitID(isDebug: false, verifiedProduction: false), AdPlacement.test)
+        XCTAssertEqual(AdPlacement.unitID(isDebug: false, verifiedProduction: true), AdPlacement.production)
+    }
+
+    @MainActor
+    func testConsentFailureAndDeniedRequestNeverGrantReward() async {
+        for refreshSucceeds in [false, true] {
+            let consent = TestAdConsent()
+            consent.refreshSucceeds = refreshSucceeds
+            let hints = RewardedHints(consent: consent, isActive: { true })
+            let finished = expectation(description: "Blocked request completes")
+            hints.show(reward: { XCTFail("No reward without an ad") }, completion: { finished.fulfill() })
+            await fulfillment(of: [finished], timeout: 2)
+            XCTAssertFalse(hints.isBusy)
+            XCTAssertNotNil(hints.error)
+            XCTAssertEqual(consent.formCount, refreshSucceeds ? 1 : 0)
+        }
+    }
+
+    @MainActor
+    func testConsentFormErrorBlocksAdsEvenWhenPreviousConsentAllowedThem() async {
+        let consent = TestAdConsent()
+        consent.canRequestAds = true
+        consent.failForm = true
+        let hints = RewardedHints(consent: consent, isActive: { true })
+        let finished = expectation(description: "Form error completes")
+        hints.show(reward: { XCTFail("Form error cannot earn") }, completion: { finished.fulfill() })
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(consent.formCount, 1)
+        XCTAssertFalse(hints.isBusy)
+        XCTAssertNotNil(hints.error)
+    }
+
+    @MainActor
+    func testCancelledPrivacyRefreshDoesNotOpenLateForm() async {
+        let consent = TestAdConsent()
+        consent.suspendRefresh = true
+        let hints = RewardedHints(consent: consent, isActive: { true })
+        hints.showPrivacyOptions()
+        while consent.resumeRefresh == nil { await Task.yield() }
+        hints.cancelLoading()
+        consent.resumeRefresh?.resume(returning: true)
+        await Task.yield()
+        await Task.yield()
+        XCTAssertEqual(consent.formCount, 0)
+        XCTAssertFalse(hints.isBusy)
+    }
+
+    @MainActor
+    func testCancelledConsentRefreshCannotPresentFormOrGrantReward() async {
+        let consent = TestAdConsent()
+        consent.suspendRefresh = true
+        let hints = RewardedHints(consent: consent, isActive: { true })
+        var completions = 0
+        hints.show(reward: { XCTFail("Cancelled request cannot earn") }, completion: { completions += 1 })
+        while consent.resumeRefresh == nil { await Task.yield() }
+        hints.cancelLoading()
+        consent.resumeRefresh?.resume(returning: true)
+        await Task.yield()
+        await Task.yield()
+        XCTAssertEqual(completions, 1)
+        XCTAssertEqual(consent.formCount, 0)
+        XCTAssertFalse(hints.isBusy)
+    }
+
+    func testCoalescedTouchHistoryPreservesFastCornersAndBacktracking() {
+        var trace = BoardTrace()
+        let corner = trace.cells(samples: [CGPoint(x: 5, y: 5), CGPoint(x: 35, y: 5), CGPoint(x: 35, y: 35)], width: 40, size: 4)
+        XCTAssertEqual(corner, [Cell(row: 0, column: 0), Cell(row: 0, column: 1), Cell(row: 0, column: 2),
+                                Cell(row: 0, column: 3), Cell(row: 1, column: 3), Cell(row: 2, column: 3), Cell(row: 3, column: 3)])
+        let reverse = trace.cells(samples: [CGPoint(x: 35, y: 25), CGPoint(x: 35, y: 5), CGPoint(x: 15, y: 5)], width: 40, size: 4)
+        XCTAssertEqual(reverse, [Cell(row: 3, column: 3), Cell(row: 2, column: 3), Cell(row: 1, column: 3),
+                                 Cell(row: 0, column: 3), Cell(row: 0, column: 2), Cell(row: 0, column: 1)])
+        trace.reset()
+        let outside = trace.cells(samples: [CGPoint(x: 5, y: 5), CGPoint(x: -5, y: 5), CGPoint(x: 35, y: 35)], width: 40, size: 4)
+        XCTAssertEqual(outside, [Cell(row: 0, column: 0), Cell(row: 3, column: 3)]) // No invented bridge.
+    }
+
+    func testQueuedAudioRejectsNotesOlderThanStopOrNewerPlayback() {
+        var gate = SoundPlaybackGate()
+        XCTAssertTrue(gate.accept(sequence: 1)) // First note.
+        XCTAssertTrue(gate.accept(sequence: 4)) // Mute/background stop overtakes queued notes.
+        XCTAssertFalse(gate.accept(sequence: 2))
+        XCTAssertFalse(gate.accept(sequence: 3))
+        XCTAssertTrue(gate.accept(sequence: 6)) // New playback after resume.
+        XCTAssertFalse(gate.accept(sequence: 5)) // Old stop must not silence new playback.
+        XCTAssertFalse(gate.accept(sequence: 6))
+    }
+
+    @MainActor
+    func testFastInputBatchSavesOnceAndRestoresEveryAcceptedCell() async throws {
+        let name = "hitofude-batch-tests-\(UUID())"
+        let defaults = try XCTUnwrap(CountingSessionDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let sound = TestGameSounds()
+        let game = GameModel(defaults: defaults, sounds: sound)
+        await game.load(.tutorial)
+        let writes = defaults.sessionWrites
+        game.trace(Array(Puzzle.tutorial.path.prefix(6)))
+        XCTAssertEqual(game.route, Array(Puzzle.tutorial.path.prefix(6)))
+        XCTAssertEqual(defaults.sessionWrites, writes + 1)
+        XCTAssertEqual(sound.events, [.step(index: 5, total: 16)])
+        let restored = GameModel(defaults: defaults)
+        await restored.startInitialGame()
+        XCTAssertEqual(restored.route, game.route)
+        // Duplicate samples do not write. Backtracking still persists within this sample.
+        let afterRestore = defaults.sessionWrites
+        game.trace([Puzzle.tutorial.path[5], Puzzle.tutorial.path[5]])
+        XCTAssertEqual(defaults.sessionWrites, afterRestore)
+        game.trace([Puzzle.tutorial.path[4], Puzzle.tutorial.path[3]])
+        XCTAssertEqual(game.route, Array(Puzzle.tutorial.path.prefix(4)))
+        XCTAssertEqual(defaults.sessionWrites, afterRestore + 1)
+        game.trace(Array(Puzzle.tutorial.path.dropFirst(4)))
+        XCTAssertTrue(game.isFinished)
+        XCTAssertEqual(sound.events, [.step(index: 5, total: 16), .clear])
+        XCTAssertEqual(game.route, Puzzle.tutorial.path)
+        XCTAssertEqual(defaults.sessionWrites, afterRestore + 2)
+    }
+
+    @MainActor
+    func testCompletionPanelFitsArtworkAndPrimaryActionsOnPortraitPhones() {
+        for width in [CGFloat(296), 351, 366, 406] {
+            for isChallenge in [false, true] {
+                let panel = CompletionPanel(
+                    summary: "むずかしい  12:34", message: "また一筆、つながりました。\n今月10問達成！「夜空」の色が使えるようになったよ",
+                    verdict: isChallenge ? "あなたの勝ち！" : nil,
+                    challengeURL: URL(string: "https://example.com/#c-h-1-754"),
+                    challengeMessage: "対戦しよう", shareText: "結果", next: {}, retry: {}, calendar: {}, dismiss: {},
+                    isReturnCompletion: true, completedRoute: Puzzle.tutorial.path, boardSize: 4
+                )
+                // Measure the initial content, including artwork and both primary choices.
+                let host = UIHostingController(rootView: panel.fullContent)
+                let size = host.sizeThatFits(in: CGSize(width: width - 32, height: 2000))
+                XCTAssertLessThanOrEqual(size.width, width - 32 + 1)
+                XCTAssertLessThanOrEqual(size.height + 32, 544, "Artwork and primary actions must fit: width \(width), challenge \(isChallenge)")
+                XCTAssertGreaterThan(size.height, 200)
+            }
+        }
+    }
+
+    @MainActor
+    func testCompletionPanelUsesBoundedFallbackForLargeTextAndLandscape() {
+        let panel = CompletionPanel(
+            summary: "ふつう  0:23", message: "自己ベストを更新！", verdict: nil,
+            challengeURL: URL(string: "https://example.com/#c-m-1-23"), challengeMessage: "挑戦", shareText: "結果",
+            next: {}, retry: {}, calendar: {}, dismiss: {}, isReturnCompletion: true
+        )
+        for typeSize in [DynamicTypeSize.large, .accessibility3] {
+            let host = UIHostingController(rootView: panel.environment(\.dynamicTypeSize, typeSize))
+            let size = host.sizeThatFits(in: CGSize(width: 351, height: 320))
+            XCTAssertLessThanOrEqual(size.width, 352)
+            XCTAssertLessThanOrEqual(size.height, 321)
+            XCTAssertGreaterThan(size.height, 44)
+        }
+    }
+
     func testPlayScreenReservesActionsAndFitsBoardOnPhoneSizes() {
         let flexible = PlayScreenGeometry(width: .infinity, height: .infinity, headerHeight: 220, footerHeight: 94)
         XCTAssertTrue(flexible.size.width.isFinite)
@@ -40,7 +213,7 @@ final class HitofudeTests: XCTestCase {
                 VStack {
                     Text("ヒトフデ").font(.title2)
                     Text("ふつう　36/36　0:23")
-                    DifficultyTabs(selected: .medium, isLoading: false, select: { _ in })
+                    DifficultySelector(selected: .medium, isLoading: false, select: { _ in })
                 }
                 Color.clear
                 VStack {
@@ -59,23 +232,24 @@ final class HitofudeTests: XCTestCase {
     }
 
     @MainActor
-    func testDifficultyTabsFitPhoneWidthsAndLargeTypeWithoutHorizontalScrolling() {
+    func testDifficultySelectorFitPhoneWidthsAndLargeTypeWithoutHorizontalScrolling() {
         for typeSize in [DynamicTypeSize.large, .accessibility5] {
             for screenWidth in [375.0, 390.0, 430.0] {
                 let availableWidth = screenWidth - 40 // GameView's horizontal padding.
-                let root = DifficultyTabs(selected: .easy, isLoading: false, select: { _ in })
+                let root = DifficultySelector(selected: .easy, isLoading: false, select: { _ in })
                     .environment(\.dynamicTypeSize, typeSize)
                 let host = UIHostingController(rootView: root)
                 let size = host.sizeThatFits(in: CGSize(width: availableWidth, height: 2000))
                 XCTAssertLessThanOrEqual(size.width, availableWidth + 1)
-                XCTAssertGreaterThan(size.height, 44)
+                XCTAssertGreaterThanOrEqual(size.height, 44)
                 XCTAssertLessThan(size.height, 2000)
             }
         }
-        let host = UIHostingController(rootView: DifficultyTabs(selected: .daily, isLoading: false, select: { _ in }))
+        let host = UIHostingController(rootView: DifficultySelector(selected: .daily, isLoading: false, select: { _ in }))
         let narrow = host.sizeThatFits(in: CGSize(width: 335, height: 2000))
         let wide = host.sizeThatFits(in: CGSize(width: 520, height: 2000))
-        XCTAssertGreaterThan(narrow.height, wide.height)
+        XCTAssertEqual(narrow.height, wide.height, accuracy: 1)
+        XCTAssertLessThanOrEqual(narrow.height, 52)
     }
 
     func testSynthesizedSoundsDecodeAndClimbAcrossEveryBoardSize() throws {
@@ -192,7 +366,7 @@ final class HitofudeTests: XCTestCase {
         game.step(Cell(row: 0, column: 0))
         game.step(Cell(row: 1, column: 1)) // Diagonal.
         XCTAssertEqual(game.route.count, 1)
-        game.step(Cell(row: 1, column: 0))
+        game.step(Cell(row: 0, column: 1))
         game.step(Cell(row: 1, column: 1)) // Clue 7 cannot be third.
         XCTAssertEqual(game.route.count, 2)
         game.step(Cell(row: 0, column: 0)) // Backtrack.
@@ -219,7 +393,9 @@ final class HitofudeTests: XCTestCase {
         await game.load(.easy, seed: 1000)
         let puzzle = try XCTUnwrap(game.puzzle)
         game.hint()
-        XCTAssertEqual(game.highlighted, puzzle.path.first)
+        XCTAssertEqual(game.highlighted, puzzle.path[1])
+        XCTAssertEqual(game.hintNumber, 2)
+        XCTAssertTrue(game.route.isEmpty)
         XCTAssertEqual(game.hintsLeft, 2)
         game.step(puzzle.path[0])
         game.step(puzzle.path[1])
@@ -269,7 +445,7 @@ final class HitofudeTests: XCTestCase {
         let afterReset = GameModel(defaults: defaults, now: { date })
         await afterReset.startInitialGame()
         XCTAssertTrue(afterReset.route.isEmpty)
-        XCTAssertEqual(afterReset.hintsLeft, 3)
+        XCTAssertEqual(afterReset.hintsLeft, 2)
         XCTAssertEqual(afterReset.elapsed(at: date), 0)
     }
 
@@ -326,13 +502,21 @@ final class HitofudeTests: XCTestCase {
             XCTAssertEqual(Challenge.parse(challenge.url.absoluteString), challenge)
             XCTAssertEqual(Challenge.parse("このタイムに挑戦！\n\(challenge.url.absoluteString)"), challenge)
         }
-        let base = "https://koheisuzuk25252525.github.io/hitofude/"
+        XCTAssertEqual(Challenge(mode: .easy, seed: 7, seconds: 20).url.absoluteString,
+                       "https://minnano-idea.github.io/hitofude/#c-e-7-20")
+        // Links shared before 1.0 (7) used the legacy host; they must keep working.
+        XCTAssertEqual(Challenge.parse("https://koheisuzuk25252525.github.io/hitofude/#c-h-9-61"),
+                       Challenge(mode: .hard, seed: 9, seconds: 61))
+        let base = "https://minnano-idea.github.io/hitofude/"
         for link in ["\(base)#c-x-1-20", "\(base)#c-e-4294967296-20",
                      "\(base)#c-e-1--20", "\(base)#c-e-1-604801",
                      "\(base)#c-e--20", "\(base)#c-e-1-nan",
                      "\(base)#c-e-1-20-extra", "\(base)?x=1#c-e-1-20",
                      "https://example.com/hitofude/#c-e-1-20",
                      "https://koheisuzuk25252525.github.io.evil.example/hitofude/#c-e-1-20",
+                     "https://minnano-idea.github.io.evil.example/hitofude/#c-e-1-20",
+                     "http://minnano-idea.github.io/hitofude/#c-e-1-20",
+                     "https://minnano-idea.github.io/other/#c-e-1-20",
                      "file:///hitofude/#c-e-1-20", String(repeating: "x", count: 4097)] {
             XCTAssertNil(Challenge.parse(link), link)
         }
@@ -469,7 +653,9 @@ final class HitofudeTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let game = GameModel(defaults: defaults)
+        game.setActive(true)
         await game.startInitialGame()
+        // The root introduction owns onboarding; the main game starts normally afterward.
         XCTAssertEqual(game.mode, .easy)
         XCTAssertEqual(game.puzzle?.size, 5)
         await game.load(.hard, seed: 1000)
@@ -488,6 +674,73 @@ final class HitofudeTests: XCTestCase {
         XCTAssertNil(reopened.startedAt)
     }
 
+    #if DEBUG
+    @MainActor
+    func testReturnPreviewArgumentWorksWithEitherStartupOrderAndDoesNotRearm() async throws {
+        for activateFirst in [true, false] {
+            let name = "hitofude-return-preview-\(UUID())"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let date = Date(timeIntervalSince1970: 1_000_000)
+            defaults.set(date, forKey: "hitofude.lastVisit")
+            let game = GameModel(defaults: defaults, now: { date },
+                                 launchArguments: ["-hitofude-preview-return"])
+            if activateFirst { game.setActive(true) }
+            await game.startInitialGame()
+            game.setActive(true)
+            XCTAssertEqual(game.returnGreeting?.text, "おかえりなさい")
+            XCTAssertEqual(defaults.integer(forKey: "hitofude.returnCount"), 1)
+            for cell in try XCTUnwrap(game.puzzle).path { game.step(cell) }
+            XCTAssertTrue(game.isReturnCompletion)
+            game.setActive(false)
+            game.setActive(true)
+            await game.load(.easy, seed: 1000)
+            for cell in try XCTUnwrap(game.puzzle).path { game.step(cell) }
+            XCTAssertFalse(game.isReturnCompletion)
+            XCTAssertNil(game.returnGreeting)
+            XCTAssertEqual(defaults.integer(forKey: "hitofude.returnCount"), 1)
+        }
+    }
+    #endif
+
+    @MainActor
+    func testReturnCelebrationSurvivesRestartAndTutorialAndOnlyCelebratesOnce() async throws {
+        let name = "hitofude-return-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let date = Date(timeIntervalSince1970: 1_000_000)
+        defaults.set(date.addingTimeInterval(-72 * 3600), forKey: "hitofude.lastVisit")
+        let first = GameModel(defaults: defaults, now: { date })
+        await first.startInitialGame()
+        XCTAssertEqual(first.returnGreeting?.text, "おかえりなさい")
+        first.step(try XCTUnwrap(first.puzzle).path[0])
+        first.setActive(false)
+
+        let sound = TestGameSounds()
+        let reopened = GameModel(defaults: defaults, now: { date }, sounds: sound)
+        await reopened.startInitialGame()
+        XCTAssertEqual(reopened.route.count, 1)
+        await reopened.load(.tutorial)
+        for cell in Puzzle.tutorial.path { reopened.step(cell) }
+        XCTAssertFalse(reopened.isReturnCompletion)
+
+        await reopened.load(.easy, seed: 1000)
+        reopened.reset() // Restarting a puzzle must keep the welcome pending.
+        let puzzle = try XCTUnwrap(reopened.puzzle)
+        for cell in puzzle.path { reopened.step(cell) }
+        XCTAssertTrue(reopened.isReturnCompletion)
+        XCTAssertTrue(try XCTUnwrap(reopened.completionMessage).hasPrefix("また一筆、つながりました。"))
+        XCTAssertNotNil(reopened.best)
+        XCTAssertEqual(sound.events.filter { $0 == .clear }.count, 2) // No additional welcome sound.
+
+        let next = GameModel(defaults: defaults, now: { date })
+        await next.startInitialGame()
+        for cell in try XCTUnwrap(next.puzzle).path { next.step(cell) }
+        XCTAssertTrue(next.isFinished)
+        XCTAssertFalse(next.isReturnCompletion)
+        XCTAssertFalse(try XCTUnwrap(next.completionMessage).contains("また一筆"))
+    }
+
     @MainActor
     func testReturnGreetingThresholdAndForegroundVisit() async throws {
         let name = "hitofude-tests-\(UUID())"
@@ -500,6 +753,7 @@ final class HitofudeTests: XCTestCase {
         await game.startInitialGame()
         game.setActive(true)
         XCTAssertNil(game.returnGreeting)
+        XCTAssertFalse(defaults.bool(forKey: "hitofude.returnCelebrationPending"))
         let puzzle = try XCTUnwrap(game.puzzle)
         game.step(puzzle.path[0])
         game.setActive(false)
@@ -542,6 +796,7 @@ final class HitofudeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(game.finalTime), 12.345, accuracy: 0.001)
         XCTAssertEqual(game.challenge?.seconds, 12)
         XCTAssertTrue(text.contains("タイム差：8秒"))
+        XCTAssertTrue(text.hasSuffix("\n#ヒトフデ @MinnanoIdeaGame"), text)
         date = date.addingTimeInterval(86400)
         game.setActive(false); game.setActive(true)
         game.hint(); game.undo(); game.step(puzzle.path[0])
@@ -552,6 +807,278 @@ final class HitofudeTests: XCTestCase {
         let saved = try XCTUnwrap(defaults.data(forKey: "hitofude.session.v1"))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
         XCTAssertEqual(try XCTUnwrap(object["elapsed"] as? Double), 12.345, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testMandatoryTutorialStartsWithThreeCellsThenResumesFourByFour() throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let intro = OnboardingModel(defaults: defaults)
+        XCTAssertEqual(intro.stage, .line)
+        XCTAssertEqual(intro.path.count, 3)
+        XCTAssertEqual(intro.clues.values.sorted(), [1, 3])
+        intro.advance()
+        XCTAssertEqual(intro.stage, .line)
+        intro.trace([Cell(row: 0, column: 2)])
+        XCTAssertEqual(intro.progress, 0)
+        var stroke = BoardTrace()
+        intro.trace(stroke.cells(samples: [CGPoint(x: 5, y: 50), CGPoint(x: 295, y: 50)], width: 300, size: 3))
+        XCTAssertTrue(intro.isComplete)
+        let restored = OnboardingModel(defaults: defaults)
+        XCTAssertEqual(restored.stage, .line)
+        XCTAssertTrue(restored.isComplete)
+        restored.advance()
+        XCTAssertEqual(restored.stage, .board)
+        XCTAssertEqual(restored.progress, 0)
+        restored.trace(Array(restored.path.prefix(2)))
+        restored.trace([Cell(row: 1, column: 1)]) // "7" cannot be the third cell.
+        XCTAssertEqual(restored.progress, 2)
+        XCTAssertTrue(restored.message?.contains("7番目") == true)
+        let resumed = OnboardingModel(defaults: defaults)
+        XCTAssertEqual(resumed.stage, .board)
+        XCTAssertEqual(resumed.progress, 2)
+        resumed.advance()
+        XCTAssertEqual(resumed.stage, .board)
+        resumed.setActive(false)
+        resumed.trace([resumed.path[2]])
+        XCTAssertEqual(resumed.progress, 2)
+        resumed.setActive(true)
+        resumed.trace(Array(resumed.path.dropFirst(2)))
+        XCTAssertTrue(resumed.isComplete)
+        resumed.advance()
+        XCTAssertEqual(resumed.stage, .done)
+        XCTAssertEqual(OnboardingModel(defaults: defaults).stage, .done)
+    }
+
+    @MainActor
+    func testNewTutorialKeepsSavedGameAndReplacesOnlyOldPractice() async throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let game = GameModel(defaults: defaults)
+        await game.load(.hard, seed: 1000)
+        game.step(try XCTUnwrap(game.puzzle).path[0])
+        let saved = defaults.data(forKey: "hitofude.session.v1")
+        let intro = OnboardingModel(defaults: defaults)
+        intro.trace(intro.path); intro.advance(); intro.trace(intro.path); intro.advance()
+        XCTAssertEqual(defaults.data(forKey: "hitofude.session.v1"), saved)
+        let resumed = GameModel(defaults: defaults)
+        await resumed.startInitialGame()
+        XCTAssertEqual(resumed.mode, .hard)
+        XCTAssertEqual(resumed.route.count, 1)
+        await game.load(.tutorial)
+        defaults.removeObject(forKey: "hitofude.onboarding.v2.stage")
+        let legacy = OnboardingModel(defaults: defaults)
+        legacy.trace(legacy.path); legacy.advance(); legacy.trace(legacy.path); legacy.advance()
+        XCTAssertNil(defaults.data(forKey: "hitofude.session.v1"))
+        let after = GameModel(defaults: defaults)
+        await after.startInitialGame()
+        XCTAssertEqual(after.mode, .easy)
+    }
+
+    @MainActor
+    func testResetUndoRestoresRouteClockAndHintWithoutRefillingBudget() async throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var date = Date(timeIntervalSince1970: 1_000_000)
+        let game = GameModel(defaults: defaults, now: { date })
+        await game.load(.easy, seed: 1000)
+        let puzzle = try XCTUnwrap(game.puzzle)
+        game.step(puzzle.path[0]); game.step(puzzle.path[1]); game.hint()
+        date = date.addingTimeInterval(12)
+        let route = game.route
+        let hint = game.highlighted
+        game.resetWithUndo()
+        XCTAssertTrue(game.canUndoReset)
+        XCTAssertTrue(game.route.isEmpty)
+        XCTAssertEqual(game.hintsLeft, 2)
+        date = date.addingTimeInterval(3)
+        game.undoReset()
+        XCTAssertEqual(game.route, route)
+        XCTAssertEqual(game.highlighted, hint)
+        XCTAssertEqual(game.hintsLeft, 2)
+        XCTAssertEqual(game.elapsed(at: date), 12)
+        let restored = GameModel(defaults: defaults, now: { date })
+        await restored.startInitialGame()
+        XCTAssertEqual(restored.route, route)
+        XCTAssertEqual(restored.hintsLeft, 2)
+        game.resetWithUndo()
+        date = date.addingTimeInterval(9)
+        game.undoReset()
+        XCTAssertTrue(game.route.isEmpty)
+        XCTAssertFalse(game.canUndoReset)
+        game.step(puzzle.path[0]); game.resetWithUndo(); game.step(puzzle.path[0])
+        game.undoReset()
+        XCTAssertFalse(game.canUndoReset)
+        XCTAssertEqual(game.route, [puzzle.path[0]])
+        game.resetWithUndo()
+        await game.load(.easy, seed: 1001)
+        game.undoReset()
+        XCTAssertTrue(game.route.isEmpty)
+        XCTAssertFalse(game.canUndoReset)
+    }
+
+    @MainActor
+    func testGuideOfferMatchesRewardAndExplainsWrongTurnCorrection() async throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let game = GameModel(defaults: defaults)
+        await game.load(.easy, seed: 1000)
+        let puzzle = try XCTUnwrap(game.puzzle)
+        for _ in 0..<3 { game.hint(); game.reset() }
+        for index in 1..<puzzle.path.count {
+            let previous = puzzle.path[index - 1]
+            if let wrong = puzzle.path.first(where: {
+                previous.isAdjacent(to: $0) && !puzzle.path.prefix(index).contains($0) &&
+                $0 != puzzle.path[index] && (puzzle.clues[$0] == nil || puzzle.clues[$0] == index + 1)
+            }) {
+                for cell in puzzle.path.prefix(index) { game.step(cell) }
+                game.step(wrong)
+                let countBefore = game.guidedIndices.count
+                let offer = game.guideOfferText
+                XCTAssertTrue(offer.contains("分岐点（\(index)マス目）"))
+                XCTAssertEqual(game.guideCorrectionCell, previous)
+                XCTAssertEqual(game.route.last, wrong, "The offer must not change the route before consent")
+                let cancelled = try XCTUnwrap(game.beginSuperHintReward())
+                game.cancelSuperHintReward(cancelled)
+                XCTAssertEqual(game.route.last, wrong)
+                XCTAssertTrue(game.earnSuperHint(try XCTUnwrap(game.beginSuperHintReward())))
+                XCTAssertTrue(offer.contains("次の\(game.guidedIndices.count - countBefore)マス"))
+                XCTAssertEqual(game.route, Array(puzzle.path.prefix(index)))
+                XCTAssertEqual(game.correctionCell, previous)
+                XCTAssertTrue(game.message?.contains("戻しました") == true)
+                game.step(puzzle.path[index])
+                XCTAssertNil(game.correctionCell)
+                return
+            }
+        }
+        XCTFail("Fixture must contain a legal wrong turn")
+    }
+
+    @MainActor
+    func testGuideReplayNeverConnectsAcrossUnpurchasedGapAndMigratesOldReward() async throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let game = GameModel(defaults: defaults)
+        await game.load(.easy, seed: 1000)
+        let puzzle = try XCTUnwrap(game.puzzle)
+        for _ in 0..<3 { game.hint(); game.reset() }
+        XCTAssertTrue(game.earnSuperHint(try XCTUnwrap(game.beginSuperHintReward())))
+        let firstEnd = try XCTUnwrap(game.guidePreview.last)
+        for index in 0...(firstEnd + 3) { game.step(puzzle.path[index]) }
+        XCTAssertTrue(game.earnSuperHint(try XCTUnwrap(game.beginSuperHintReward())))
+        game.reset()
+        game.replayGuide()
+        XCTAssertEqual(game.guidePreview, Array(0...firstEnd))
+        for index in 0...firstEnd { game.step(puzzle.path[index]) }
+        let gapOffer = game.guideOfferText
+        XCTAssertTrue(game.earnSuperHint(try XCTUnwrap(game.beginSuperHintReward())))
+        XCTAssertTrue(gapOffer.contains("次の\(game.guidePreview.count - 1)マス"))
+        game.reset()
+
+        // Old builds stored only the all-answer entitlement, not purchased sections.
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: "hitofude.session.v1"))) as? [String: Any])
+        legacy.removeValue(forKey: "guidedIndices")
+        defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: "hitofude.session.v1")
+        let restored = GameModel(defaults: defaults)
+        await restored.startInitialGame()
+        XCTAssertFalse(restored.canRequestSuperHint)
+        restored.replayGuide()
+        XCTAssertEqual(restored.guidePreview, Array(0...6))
+        XCTAssertEqual(restored.guidedIndices.count, puzzle.path.count - 1)
+    }
+
+    @MainActor
+    func testRewardedGuideRevealsShortSectionsAndAllowsMoreAdsAfterFollowing() async throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let game = GameModel(defaults: defaults)
+        await game.load(.easy, seed: 1000)
+        let puzzle = try XCTUnwrap(game.puzzle)
+        for _ in 0..<3 { game.hint(); game.reset() }
+        var rewards = 0
+        while !game.isFinished {
+            let correct = game.route.count
+            let start = max(1, correct)
+            let clueEnd = try XCTUnwrap(puzzle.clues.values.map { $0 - 1 }.filter { $0 >= start }.min())
+            let expectedEnd = min(clueEnd, start + 5)
+            let token = try XCTUnwrap(game.beginSuperHintReward())
+            XCTAssertTrue(game.earnSuperHint(token))
+            rewards += 1
+            XCTAssertEqual(game.guidePreview, Array((start - 1)...expectedEnd))
+            XCTAssertLessThanOrEqual(game.guidePreview.count, 7) // Anchor plus at most six new cells.
+            XCTAssertNil(game.beginSuperHintReward(), "Replaying a purchased section must not ask for another ad")
+            let paid = game.guidedIndices
+            game.replayGuide()
+            XCTAssertEqual(game.guidedIndices, paid)
+            for index in correct...expectedEnd { game.step(puzzle.path[index]) }
+        }
+        XCTAssertGreaterThan(rewards, 1)
+        XCTAssertNil(game.best)
+        game.reset()
+        XCTAssertTrue(game.canReplayGuide)
+        XCTAssertFalse(game.canRequestSuperHint)
+        let restored = GameModel(defaults: defaults)
+        await restored.startInitialGame()
+        XCTAssertEqual(restored.guidedIndices, game.guidedIndices)
+        restored.replayGuide()
+        XCTAssertLessThanOrEqual(restored.guidePreview.count, 7)
+        XCTAssertEqual(restored.hintsLeft, 0)
+        await restored.load(.easy, seed: 1001)
+        XCTAssertTrue(restored.guidedIndices.isEmpty)
+        XCTAssertTrue(restored.guidePreview.isEmpty)
+    }
+
+    @MainActor
+    func testRestartPreservesHintBudgetAndRewardAcrossRelaunch() async throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let game = GameModel(defaults: defaults)
+        await game.load(.easy, seed: 1000)
+        XCTAssertNil(game.beginSuperHintReward())
+        for remaining in [2, 1, 0] {
+            game.hint()
+            game.reset()
+            XCTAssertEqual(game.hintsLeft, remaining)
+        }
+        let restored = GameModel(defaults: defaults)
+        await restored.startInitialGame()
+        XCTAssertEqual(restored.hintsLeft, 0)
+        XCTAssertFalse(restored.superHintUnlocked)
+        let cancelled = try XCTUnwrap(restored.beginSuperHintReward())
+        restored.cancelSuperHintReward(cancelled)
+        XCTAssertFalse(restored.earnSuperHint(cancelled))
+        let stale = try XCTUnwrap(restored.beginSuperHintReward())
+        restored.reset()
+        XCTAssertFalse(restored.earnSuperHint(stale))
+        let token = try XCTUnwrap(restored.beginSuperHintReward())
+        XCTAssertNil(restored.beginSuperHintReward())
+        restored.setActive(false)
+        XCTAssertTrue(restored.earnSuperHint(token))
+        XCTAssertFalse(restored.earnSuperHint(token))
+        restored.reset()
+        XCTAssertTrue(restored.superHintUnlocked)
+        let rewarded = GameModel(defaults: defaults)
+        await rewarded.startInitialGame()
+        XCTAssertTrue(rewarded.superHintUnlocked)
+        XCTAssertEqual(rewarded.hintsLeft, 0)
+        let puzzle = try XCTUnwrap(rewarded.puzzle)
+        for cell in puzzle.path { rewarded.step(cell) }
+        XCTAssertTrue(rewarded.isFinished)
+        XCTAssertNil(rewarded.best)
+        XCTAssertNil(rewarded.challenge)
+        XCTAssertTrue(rewarded.shareText.contains("道案内使用"))
+        XCTAssertTrue(rewarded.shareText.hasSuffix("\n#ヒトフデ @MinnanoIdeaGame"))
+        await rewarded.load(.easy, seed: 1001)
+        XCTAssertEqual(rewarded.hintsLeft, 3)
+        XCTAssertFalse(rewarded.superHintUnlocked)
+        XCTAssertFalse(rewarded.earnSuperHint(token))
     }
 
     @MainActor
@@ -568,12 +1095,21 @@ final class HitofudeTests: XCTestCase {
         let puzzle = try XCTUnwrap(restored.puzzle)
         restored.hint()
         XCTAssertEqual(restored.hintsLeft, 2)
-        XCTAssertEqual(restored.highlighted, puzzle.path[0])
+        XCTAssertEqual(restored.highlighted, puzzle.path[1])
+        XCTAssertEqual(restored.hintNumber, 2)
+        XCTAssertTrue(restored.message?.contains("2マス目") == true)
         restored.step(puzzle.path[0]); restored.hint()
-        restored.step(puzzle.path[1]); restored.hint(); restored.hint()
-        XCTAssertEqual(restored.hintsLeft, 0)
+        XCTAssertEqual(restored.highlighted, puzzle.path[1])
+        XCTAssertEqual(restored.hintsLeft, 2)
+        restored.step(puzzle.path[1])
+        XCTAssertNil(restored.highlighted)
+        restored.hint(); restored.hint()
+        XCTAssertEqual(restored.hintsLeft, 1)
         XCTAssertEqual(restored.highlighted, puzzle.path[2])
-        restored.step(puzzle.path[2])
+        restored.step(puzzle.path[2]); restored.hint()
+        XCTAssertEqual(restored.hintsLeft, 0)
+        XCTAssertEqual(restored.highlighted, puzzle.path[3])
+        restored.step(puzzle.path[3])
         XCTAssertNil(restored.highlighted)
     }
 
@@ -603,6 +1139,66 @@ final class HitofudeTests: XCTestCase {
             }
         }
         XCTFail("Fixture must contain a legal wrong turn")
+    }
+
+    @MainActor
+    func testRandomPlaySurvivesGenerationFailureAndRestoresTheRealSeed() async throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let game = GameModel(defaults: defaults,
+            prefetch: { _, _ in throw PuzzleGenerator.Failure.invalid },
+            generate: { _, _ in throw PuzzleGenerator.Failure.invalid })
+        for mode in [GameMode.easy, .medium, .hard, .oni] {
+            var seeds = Set<UInt32>()
+            for _ in 0..<16 {
+                await game.load(mode)
+                await game.preparationTask?.value
+                let puzzle = try XCTUnwrap(game.puzzle)
+                XCTAssertEqual(puzzle.size, mode.size)
+                XCTAssertNil(game.message)
+                XCTAssertFalse(game.isLoading)
+                XCTAssertTrue(seeds.insert(game.seed).inserted)
+                let shared = try PuzzleGenerator.generate(mode: mode, seed: game.seed, timeoutMilliseconds: 0)
+                XCTAssertEqual(puzzle.path, shared.path)
+                XCTAssertEqual(puzzle.clues, shared.clues)
+            }
+        }
+        let puzzle = try XCTUnwrap(game.puzzle)
+        game.step(puzzle.path[0])
+        let restored = GameModel(defaults: defaults)
+        await restored.startInitialGame()
+        XCTAssertEqual(restored.seed, game.seed)
+        XCTAssertEqual(restored.mode, .oni)
+        XCTAssertEqual(restored.route, game.route)
+        XCTAssertEqual(restored.puzzle?.clues, puzzle.clues)
+    }
+
+    @MainActor
+    func testPreparedNextPuzzleIsUsedAndExplicitChallengesAreNotReplaced() async throws {
+        let name = "hitofude-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let prefetched = try PuzzleGenerator.generate(mode: .easy, seed: 1001, timeoutMilliseconds: 0)
+        let date = Date(timeIntervalSince1970: 1700000000)
+        let game = GameModel(defaults: defaults, now: { date },
+            prefetch: { _, _ in prefetched },
+            generate: { _, _ in throw PuzzleGenerator.Failure.invalid })
+        await game.load(.easy)
+        XCTAssertEqual(game.puzzle?.size, 5)
+        await game.preparationTask?.value
+        await game.load(.easy)
+        XCTAssertEqual(game.puzzle?.path, prefetched.path) // Injected result proves cache consumption.
+        await game.preparationTask?.value
+        let challenge = Challenge(mode: .oni, seed: 42, seconds: 30)
+        await game.load(.oni, seed: challenge.seed, rival: challenge)
+        XCTAssertNil(game.puzzle)
+        XCTAssertEqual(game.seed, challenge.seed)
+        XCTAssertEqual(game.rival, challenge)
+        XCTAssertNotNil(game.message)
+        await game.load(.daily)
+        XCTAssertNil(game.puzzle)
+        XCTAssertEqual(game.seed, GameMode.dailySeed(date: date))
     }
 
     @MainActor
@@ -639,9 +1235,11 @@ final class HitofudeTests: XCTestCase {
         await game.load(.tutorial)
         XCTAssertEqual(game.nextClue, 1)
         for cell in Puzzle.tutorial.path.prefix(4) { game.step(cell) }
-        XCTAssertEqual(game.guidance, "次の数字 7 まで、あと 3 マス")
+        XCTAssertTrue(game.guidance.contains("いま4マス目"))
+        XCTAssertTrue(game.guidance.contains("7番目"))
         game.undo()
-        XCTAssertEqual(game.guidance, "次の数字 7 まで、あと 4 マス")
+        XCTAssertTrue(game.guidance.contains("いま3マス目"))
+        XCTAssertTrue(game.guidance.contains("7番目"))
         for cell in Puzzle.tutorial.path.dropFirst(3) { game.step(cell) }
         XCTAssertNil(game.nextClue)
         XCTAssertEqual(game.guidance, "すべてのマスが、一本の線に。")
@@ -662,7 +1260,7 @@ final class HitofudeTests: XCTestCase {
         let context = try XCTUnwrap(JSContext())
         let url = try XCTUnwrap(Bundle.main.url(forResource: "Generator", withExtension: "js"))
         context.evaluateScript(try String(contentsOf: url, encoding: .utf8))
-        context.evaluateScript("nativePuzzle(8,'hard',1000,0)")
+        context.evaluateScript("nativePuzzle(8,'hard',4000,0)") // A seed outside the prepared bank.
         XCTAssertNotNil(context.exception)
         context.exception = nil
         let result = context.evaluateScript("nativePuzzle(5,'easy',1000)")
@@ -839,7 +1437,7 @@ private final class TestPlayRecorder: PlayEventRecording {
 private final class TestSoundOutput: SoundOutput {
     var playCount = 0
     var stopCount = 0
-    func play(_ data: Data) { playCount += 1 }
+    func play(_ sound: GameSound) { playCount += 1 }
     func stop() { stopCount += 1 }
 }
 
@@ -849,4 +1447,93 @@ private final class TestGameSounds: GameSoundPlaying {
     var stops = 0
     func play(_ sound: GameSound) { events.append(sound) }
     func stop() { stops += 1 }
+}
+
+private final class CountingSessionDefaults: UserDefaults, @unchecked Sendable {
+    var sessionWrites = 0
+    override func set(_ value: Any?, forKey defaultName: String) {
+        if defaultName == "hitofude.session.v1" { sessionWrites += 1 }
+        super.set(value, forKey: defaultName)
+    }
+}
+
+@MainActor
+private final class TestAdConsent: AdConsentProviding {
+    var refreshSucceeds = true
+    var suspendRefresh = false
+    var resumeRefresh: CheckedContinuation<Bool, Never>?
+    var formCount = 0
+    var failForm = false
+    var canRequestAds = false
+    var requiresPrivacyOptions = true
+    func refresh() async -> Bool {
+        if suspendRefresh { return await withCheckedContinuation { resumeRefresh = $0 } }
+        return refreshSucceeds
+    }
+    func presentIfRequired() async throws {
+        formCount += 1
+        if failForm { throw NSError(domain: "TestConsent", code: 1) }
+    }
+    func presentPrivacyOptions() async throws { formCount += 1 }
+}
+
+final class LetterLinkTests: XCTestCase {
+    private func link(text: String = "いつもありがとう", version: Int = 2, prefix: String = "https://minnano-idea.github.io/hitofude/letter.html") throws -> URL {
+        let data = try JSONSerialization.data(withJSONObject: ["v":version,"text":text,"from":"友だち","puzzle":2])
+        let payload = data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return try XCTUnwrap(URL(string: prefix + "#letter=" + payload))
+    }
+    func testHTTPSAndAppLinksKeepTheWholeLetter() throws {
+        for prefix in ["https://minnano-idea.github.io/hitofude/letter.html",
+                       "https://koheisuzuk25252525.github.io/hitofude/letter.html", "hitofude://letter"] {
+            let source = try link(text: "いつもありがとう。また遊びに行こうね。", prefix: prefix)
+            let destination = try XCTUnwrap(LetterDestination(url: source))
+            XCTAssertEqual(destination.webURL.fragment, source.fragment)
+            // Old letters open on the new public page.
+            XCTAssertEqual(destination.webURL.host, "minnano-idea.github.io")
+            XCTAssertEqual(destination.webURL.path, "/hitofude/letter.html")
+            XCTAssertEqual(URLComponents(url: destination.webURL, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "inApp", value: "1")])
+        }
+        XCTAssertNotNil(LetterDestination(url: try link(version: 1)))
+    }
+    func testRejectsOtherRoutesAndMalformedPayloads() throws {
+        for prefix in ["https://example.com/hitofude/letter.html", "http://koheisuzuk25252525.github.io/hitofude/letter.html", "hitofude://other", "https://koheisuzuk25252525.github.io/other.html",
+                       "http://minnano-idea.github.io/hitofude/letter.html", "https://minnano-idea.github.io/other.html",
+                       "https://minnano-idea.github.io.evil.example/hitofude/letter.html"] {
+            XCTAssertNil(LetterDestination(url: try link(prefix: prefix)))
+        }
+        for value in ["hitofude://letter", "hitofude://letter#letter=broken", "hitofude://letter#letter=" + String(repeating: "a", count: 8200)] {
+            XCTAssertNil(LetterDestination(url: try XCTUnwrap(URL(string: value))))
+        }
+        XCTAssertNil(LetterDestination(url: try link(text: "")))
+        XCTAssertNil(LetterDestination(url: try link(version: 3)))
+        XCTAssertNil(LetterDestination(url: try link(text: "あ\nい")))
+        XCTAssertNil(LetterDestination(url: try link(text: String(repeating: "あ", count: 10), version: 1)))
+    }
+}
+
+final class PublicLinkTests: XCTestCase {
+    func testPublicPagesUseTheGameSite() {
+        XCTAssertEqual(HitofudeLinks.privacy.absoluteString, "https://minnano-idea.github.io/hitofude/privacy.html")
+        XCTAssertEqual(HitofudeLinks.support.absoluteString, "https://minnano-idea.github.io/hitofude/support.html")
+        XCTAssertEqual(LetterDestination.compose.webURL.absoluteString, "https://minnano-idea.github.io/hitofude/letter.html?inApp=1")
+        let report = FeedbackDestination(category: "不具合", report: "x")
+        XCTAssertEqual(report.title, "フォームで送る")
+        XCTAssertEqual(report.url.absoluteString, "https://docs.google.com/forms/d/e/1FAIpQLSfTL588xw2OuYpiyKbB4_TfbRErp8OAjiPblSyufe8CBvb3hA/viewform")
+    }
+
+    func testFeedbackFallsBackToTheGameMailboxUntilAFormIsSet() throws {
+        let mail = FeedbackDestination(category: "不具合", report: "【不具合】\n止まった", form: "")
+        XCTAssertEqual(mail.title, "メールで送る")
+        XCTAssertEqual(mail.url.scheme, "mailto")
+        let components = try XCTUnwrap(URLComponents(url: mail.url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.path, "minnano.idea.game@gmail.com")
+        XCTAssertEqual(components.queryItems?.first(where: { $0.name == "body" })?.value, "【不具合】\n止まった")
+        XCTAssertFalse(mail.url.absoluteString.contains("github"))
+
+        let form = FeedbackDestination(category: "不具合", report: "x", form: "https://forms.gle/example")
+        XCTAssertEqual(form.title, "フォームで送る")
+        XCTAssertEqual(form.url.absoluteString, "https://forms.gle/example")
+        XCTAssertEqual(FeedbackDestination(category: "不具合", report: "x", form: "http://forms.gle/x").title, "メールで送る")
+    }
 }

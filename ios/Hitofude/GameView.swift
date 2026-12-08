@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import SafariServices
+import UIKit.UIGestureRecognizerSubclass
 
 private struct Palette {
     let isNight: Bool
@@ -31,8 +33,134 @@ private extension EnvironmentValues {
     }
 }
 
+struct HitofudeRootView: View {
+    @StateObject private var introduction = OnboardingModel(sounds: GameAudio.shared)
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var incomingLetter: LetterDestination?
+
+    var body: some View {
+        Group {
+            if introduction.stage == .done { GameView(hasExternalLetter: incomingLetter != nil, onComposeLetter: { incomingLetter = .compose }) }
+            else { IntroductionView(model: introduction) }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            introduction.setActive(phase == .active && incomingLetter == nil)
+        }
+        .onOpenURL { url in
+            if let destination = LetterDestination(url: url) { incomingLetter = destination }
+        }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL, let destination = LetterDestination(url: url) { incomingLetter = destination }
+        }
+        .onChange(of: incomingLetter?.id) { _, _ in
+            introduction.setActive(scenePhase == .active && incomingLetter == nil)
+        }
+        .sheet(item: $incomingLetter) { destination in
+            PuzzleLetterView(url: destination.webURL).id(destination.id)
+        }
+    }
+}
+
+private struct IntroductionView: View {
+    @ObservedObject var model: OnboardingModel
+    @ObservedObject private var audio = GameAudio.shared
+    private let palette = Palette(isNight: false)
+
+    var body: some View {
+        GeometryReader { geometry in
+            let availableSide = min(440, max(160, geometry.size.width - 32))
+            let side = model.stage == .line ? availableSide : min(availableSide, max(160, geometry.size.height - 470))
+            ScrollView {
+                VStack(spacing: 12) {
+                    HStack {
+                        (Text("ヒト") + Text("フデ").foregroundColor(palette.accent))
+                            .font(.system(.title, design: .rounded, weight: .black))
+                        Spacer()
+                        Button { audio.setEnabled(!audio.enabled) } label: {
+                            Image(systemName: audio.enabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                .font(.title2).frame(width: 44, height: 44)
+                        }.accessibilityLabel(audio.enabled ? "効果音をオフにする" : "効果音をオンにする")
+                    }
+                    Text(model.stage == .line ? "はじめの一筆 · 1 / 2" : "数字の意味を覚えよう · 2 / 2")
+                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(model.message ?? model.instruction)
+                        .font(.body).multilineTextAlignment(.center)
+                        .foregroundStyle(model.message == nil ? palette.foreground : palette.accent)
+                        .frame(minHeight: 70)
+                    Spacer(minLength: 8)
+                    introductionBoard
+                        .frame(width: side, height: model.stage == .line ? side / 3 : side)
+                    Text(model.isComplete ? "ひと筆、完成！" : "マスを順番にタップしても進めます")
+                        .font(model.isComplete ? .headline : .footnote)
+                        .foregroundStyle(model.isComplete ? palette.accent : palette.foreground.opacity(0.7))
+                    Spacer(minLength: 8)
+                    Button { model.advance() } label: {
+                        Text(model.stage == .line ? "次は、曲がってみよう" : "ヒトフデをはじめる")
+                            .bold().frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.borderedProminent).disabled(!model.isComplete || !model.isActive)
+                }
+                .frame(maxWidth: 440)
+                .padding(16)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+            .background(palette.background.ignoresSafeArea())
+            .foregroundStyle(palette.foreground).tint(palette.accent)
+        }
+    }
+
+    private var introductionBoard: some View {
+        GeometryReader { geometry in
+            let columns = model.stage == .line ? 3 : 4
+            let step = geometry.size.width / CGFloat(columns)
+            let orders = Dictionary(uniqueKeysWithValues: model.path.prefix(model.progress).enumerated().map { ($0.element, $0.offset + 1) })
+            ZStack {
+                RoundedRectangle(cornerRadius: 18).fill(palette.cell)
+                ForEach(0..<model.path.count, id: \.self) { index in
+                    let cell = Cell(row: index / columns, column: index % columns)
+                    let number = model.clues[cell] ?? orders[cell]
+                    Button { model.trace([cell]) } label: {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(orders[cell] == nil ? palette.soft : palette.accent.opacity(0.18))
+                            if let number {
+                                Text("\(number)").font(.system(size: max(20, step * 0.36), weight: .bold, design: .rounded))
+                            }
+                            if model.target == cell {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .strokeBorder(palette.accent, style: StrokeStyle(lineWidth: 3, dash: [4]))
+                            }
+                        }.frame(width: step - 8, height: step - 8)
+                    }
+                    .buttonStyle(.plain).disabled(!model.isActive || model.isComplete)
+                    .position(x: (CGFloat(cell.column) + 0.5) * step, y: (CGFloat(cell.row) + 0.5) * step)
+                    .accessibilityLabel("\(cell.row + 1)行\(cell.column + 1)列、" + (number.map { "数字\($0)" } ?? "数字のないマス"))
+                    .accessibilityHint(model.target == cell ? "次に進むマス" : "")
+                }
+                Path { path in
+                    for (index, cell) in model.path.prefix(model.progress).enumerated() {
+                        let point = CGPoint(x: (CGFloat(cell.column) + 0.5) * step, y: (CGFloat(cell.row) + 0.5) * step)
+                        if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                }
+                .stroke(palette.accent.opacity(0.55), style: StrokeStyle(lineWidth: max(5, step * 0.10), lineCap: .round, lineJoin: .round))
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(palette.foreground, lineWidth: 2).allowsHitTesting(false))
+            .overlay {
+                BoardTouchSurface(size: columns, identifier: UInt32(model.stage.rawValue),
+                                  enabled: model.isActive && !model.isComplete, onCells: model.trace)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 struct GameView: View {
+    var hasExternalLetter = false
+    var onComposeLetter: () -> Void = {}
     @StateObject private var game = GameModel(analytics: PlayAnalytics.shared, sounds: GameAudio.shared)
+    @StateObject private var rewardedHints = RewardedHints()
+    @State private var showsRewardOffer = false
     @ObservedObject private var audio = GameAudio.shared
     @State private var showsAnalytics = false
     @State private var showsFeedback = false
@@ -41,7 +169,7 @@ struct GameView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsMore = false
     @State private var showsResult = false
-    private enum MoreDestination { case feedback, analytics, challenge, progress }
+    private enum MoreDestination { case feedback, analytics, challenge, progress, adPrivacy, letter }
     @State private var pendingDestination: MoreDestination?
     @State private var showsProgress = false
     @State private var showsHelp = false
@@ -49,8 +177,23 @@ struct GameView: View {
     @State private var showsChallenge = false
     @State private var challengeInput = ""
     @State private var challengeError: String?
+    #if DEBUG
+    @State private var alphabetPreview = false
+    #endif
+    private var notation: PuzzleNotation {
+        #if DEBUG
+        if alphabetPreview, game.mode == .easy, game.rival == nil { return .alphabet }
+        #endif
+        return .numbers
+    }
+    private var displayedGuidance: String {
+        if let message = game.message { return notation.message(message) }
+        guard notation == .alphabet, !game.isFinished else { return game.guidance }
+        guard !game.route.isEmpty, let next = game.nextClue else { return "「A」からなぞってスタート" }
+        return "次の文字 \(notation.symbol(next)) まで、あと \(next - game.route.count) マス"
+    }
 
-    var body: some View {
+    private var playingScreen: some View {
         ViewThatFits(in: .vertical) {
             PlayScreenLayout(minimumBoardSide: 192) {
                 screenHeader
@@ -70,24 +213,60 @@ struct GameView: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.background.ignoresSafeArea())
+    }
+
+    private var gameContent: some View {
+        ZStack {
+            playingScreen
+                .allowsHitTesting(!showsResult && !rewardedHints.isBusy)
+                .accessibilityHidden(showsResult || rewardedHints.isBusy)
+                .disabled(rewardedHints.isBusy)
+            if showsResult && game.isFinished {
+                Color.black.opacity(0.2).ignoresSafeArea()
+                    .accessibilityHidden(true)
+                completion.padding(12)
+            }
+        }
+        .overlay {
+            if rewardedHints.isLoading {
+                VStack(spacing: 16) {
+                    ProgressView("広告を読み込んでいます")
+                    Button("キャンセル") { rewardedHints.cancelLoading() }
+                }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            }
+        }
+        .onChange(of: rewardedHints.isBusy) { _, _ in updateActivity() }
+        .onChange(of: rewardedHints.error) { _, _ in updateActivity() }
+        .onChange(of: showsRewardOffer) { _, _ in updateActivity() }
+        .alert("道案内", isPresented: $showsRewardOffer) {
+            Button("広告を見る") { showRewardedHint() }
+            Button("キャンセル", role: .cancel) { }
+        } message: {
+            Text(game.guideOfferText + "\n追加の案内には再度広告が必要です。自己ベストの対象にはなりません。\nGoogleがIPアドレス・端末情報・広告操作情報などを扱います。必要な場合は広告の前に同意設定を表示します。プレイ分析の設定とは別です。" + (rewardedHints.usesTestAds ? "\n現在はテスト広告です。" : ""))
+        }
+        .alert("広告について", isPresented: Binding(get: { rewardedHints.error != nil }, set: { if !$0 { rewardedHints.error = nil } })) {
+            Button("閉じる", role: .cancel) { rewardedHints.error = nil }
+        } message: { Text(rewardedHints.error ?? "") }
+    }
+
+    private var activeContent: some View {
+        gameContent
         .foregroundStyle(palette.foreground)
         .tint(palette.accent)
         .environment(\.hitofudePalette, palette)
         .preferredColorScheme(game.isNightTheme ? .dark : nil)
         .task { await game.startInitialGame() }
+        .task { await rewardedHints.prepare() }
         .onChange(of: scenePhase, initial: true) { _, phase in
             updateActivity()
         }
         .onChange(of: showsMore) { _, _ in updateActivity() }
-        .onChange(of: showsResult) { _, _ in updateActivity() }
         .sheet(isPresented: $showsMore, onDismiss: openPendingDestination) { moreSheet }
-        .sheet(isPresented: $showsResult, onDismiss: openPendingDestination) {
-            NavigationStack {
-                ScrollView { completion.padding(16) }
-                    .navigationTitle("今回の結果")
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { showsResult = false } } }
-            }
-        }
+    }
+
+    var body: some View {
+        activeContent
+        .onChange(of: game.isFinished) { _, finished in showsResult = finished }
         .onChange(of: showsHelp) { _, _ in updateActivity() }
         .onChange(of: showsChallenge) { _, _ in updateActivity() }
         .onChange(of: showsProgress) { _, _ in updateActivity() }
@@ -95,6 +274,7 @@ struct GameView: View {
         .onChange(of: showsFeedback) { _, _ in updateActivity() }
         .sheet(isPresented: $showsAnalytics) { AnalyticsSettingsView(analytics: PlayAnalytics.shared) }
         .sheet(isPresented: $showsFeedback) { FeedbackView(context: feedbackContext) }
+        .onChange(of: hasExternalLetter) { _, _ in updateActivity() }
         .sheet(isPresented: $showsProgress) {
             ProgressCalendarView(game: game)
         }
@@ -105,15 +285,12 @@ struct GameView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Text("ひと筆で、ぜんぶつなごう").font(.title2.bold())
                     Text("1のマスから、上下左右になぞります。ななめには進めません。")
-                    Text("数字のあるマスは、その順番に通りましょう。すべてのマスを1回ずつ通ればクリア！")
+                    Text("数字は、そのマスを何番目に通るかを表します。「7」のマスなら7番目。数字のないマスも数えて、すべてのマスを1回ずつ通ればクリア！")
                     Text("ひとつ前のマスへ戻ると、1手取り消せます。マスを順にタップしても遊べます。")
                     Text("難易度は盤面の上で選べます。効果音は画面上のスピーカーで切り替えます。消音モード中は鳴りません。")
-                    Button("れんしゅうする") {
-                        showsHelp = false
-                        Task { await game.load(.tutorial) }
-                    }.buttonStyle(.borderedProminent)
-                    Link("プライバシーポリシー", destination: URL(string: "https://koheisuzuk25252525.github.io/hitofude/privacy.html")!)
-                    Link("サポート・お問い合わせ", destination: URL(string: "https://koheisuzuk25252525.github.io/hitofude/support.html")!)
+                    Text("ヒントは1問につき3回。やり直しても回数は戻りません。使い切った後は、任意の広告1回で、次の数字まで最大6マスの道を案内します。追加の広告で何度でも使え、案内済みの区間は無料で見直せます。広告表示にはGoogleへの通信が必要です。道案内使用時は自己ベストの対象外です。")
+                    Link("プライバシーポリシー", destination: HitofudeLinks.privacy)
+                    Link("サポート・お問い合わせ", destination: HitofudeLinks.support)
                     Text("バージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")（\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")）")
                         .font(.footnote).foregroundStyle(.secondary)
                     Spacer()
@@ -129,8 +306,12 @@ struct GameView: View {
     private var screenHeader: some View {
         VStack(spacing: 6) {
             header
-            DifficultyTabs(selected: game.mode, isLoading: game.isLoading) { mode in
+            DifficultySelector(selected: game.mode, isLoading: game.isLoading) { mode in
                 Task { await game.load(mode) }
+            }
+            if notation == .alphabet {
+                Text("A＝1、B＝2…Y＝25番目に通ります")
+                    .font(.caption).foregroundStyle(palette.accent)
             }
             if let greeting = game.returnGreeting {
                 Label(greeting.text, systemImage: greeting.symbol).font(.caption).lineLimit(2)
@@ -145,9 +326,9 @@ struct GameView: View {
     @ViewBuilder
     private var playArea: some View {
         if let puzzle = game.puzzle {
-            BoardView(game: game, puzzle: puzzle)
+            BoardView(game: game, puzzle: puzzle, previewCorrection: showsRewardOffer ? game.guideCorrectionCell : nil, notation: notation)
                 .overlay {
-                    if game.isPaused {
+                    if game.isPaused && !game.isFinished {
                         ZStack {
                             RoundedRectangle(cornerRadius: 18).fill(.regularMaterial)
                             Text("一時停止中").font(.title2.bold())
@@ -167,17 +348,18 @@ struct GameView: View {
     }
 
     private var actionDock: some View {
-        VStack(spacing: 6) {
-            if game.isFinished {
-                Text("ひと筆、完成！").font(.headline).foregroundStyle(palette.accent)
-                HStack {
-                    Button(action: nextPuzzle) { Text("もう一問").frame(maxWidth: .infinity, minHeight: 44) }
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("next-puzzle")
-                    Button("結果・共有") { showsResult = true }
-                        .buttonStyle(.bordered).frame(minHeight: 44)
-                }
-            } else if game.puzzle != nil {
+        ZStack {
+            if game.puzzle != nil {
+                // Retain the same layout height on completion; the board must not jump.
                 controls
+                    .opacity(game.isFinished ? 0 : 1)
+                    .allowsHitTesting(!game.isFinished)
+                    .accessibilityHidden(game.isFinished)
+                if game.isFinished && !showsResult {
+                    Button("結果を表示") { showsResult = true }
+                        .frame(minHeight: 44)
+                        .buttonStyle(.bordered)
+                }
             }
         }.fixedSize(horizontal: false, vertical: true)
     }
@@ -195,8 +377,10 @@ struct GameView: View {
     private func openPendingDestination() {
         let destination = pendingDestination
         switch destination {
+        case .letter: onComposeLetter()
         case .feedback: showsFeedback = true
         case .analytics: showsAnalytics = true
+        case .adPrivacy: rewardedHints.showPrivacyOptions()
         case .challenge: showsChallenge = true
         case .progress: showsProgress = true
         case nil: break
@@ -214,14 +398,32 @@ struct GameView: View {
                         showsMore = false
                         Task { await game.load(game.mode) }
                     }.disabled(game.isLoading)
-                    Button("リンクで対戦") { chooseMore(.challenge) }.disabled(game.isLoading)
+                    connectionActions
                     TimelineView(.periodic(from: .now, by: 60)) { context in progressCard(at: context.date) }
                     if let completionMessage = game.completionMessage { Text(completionMessage) }
                     Button("不具合・感想を送る") {
                         feedbackContext = game.feedbackContext
                         chooseMore(.feedback)
                     }
+                    #if DEBUG
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("文字の置き換えを試す").font(.headline)
+                        Picker("盤面の表示", selection: $alphabetPreview) {
+                            Text("数字").tag(false)
+                            Text("A〜Y").tag(true)
+                        }.pickerStyle(.segmented)
+                        Text("「やさしい」の通常問題で試せます。例えばGのマスは7番目に通ります。切り替えても問題や途中の線はそのままです。")
+                            .font(.caption)
+                        Text("対戦・ほかの難易度は数字表示です。記録と共有リンクは数字版と共通です。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if alphabetPreview {
+                            Text("A B C D E ／ F G H I J ／ K L M N O ／ P Q R S T ／ U V W X Y")
+                                .font(.caption.monospaced())
+                        }
+                    }
+                    #endif
                     Button("プレイ状況の計測") { chooseMore(.analytics) }
+                    Button("広告のプライバシー設定") { chooseMore(.adPrivacy) }
                     Text("ヒントは3回。中断中はタイマーが止まります。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(20)
@@ -231,8 +433,23 @@ struct GameView: View {
         }
     }
 
+    private var connectionActions: some View {
+        VStack(spacing: 16) {
+                    Button("リンクで対戦") { chooseMore(.challenge) }.disabled(game.isLoading)
+                    VStack(spacing: 6) {
+                        Button { chooseMore(.letter) } label: {
+                            Label("一筆の手紙", systemImage: "envelope")
+                        }
+                        Text("伝えたい言葉を、私からあなたへ。\n手紙の作成・受け取りには通信が必要です。")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+        }
+    }
+
     private func updateActivity() {
-        let menu = showsHelp || showsChallenge || showsProgress || showsAnalytics || showsFeedback || showsMore || showsResult || pendingDestination != nil
+        // Results only appear after finish() has frozen the clock. Do not interrupt the clear sound.
+        let menu = hasExternalLetter || showsHelp || showsChallenge || showsProgress || showsAnalytics || showsFeedback || showsMore || pendingDestination != nil || showsRewardOffer || rewardedHints.isBusy || rewardedHints.error != nil
         game.setActive(scenePhase == .active && !menu, reason: scenePhase != .active ? "background" : "menu")
     }
 
@@ -327,9 +544,9 @@ struct GameView: View {
                         .accessibilityLabel("経過時間 \(GameModel.timeString(game.elapsed(at: context.date)))")
                 }
             }
-            Text(game.message ?? game.guidance).font(.caption.bold()).multilineTextAlignment(.center)
+            Text(displayedGuidance).font(.caption.bold()).multilineTextAlignment(.center)
                 .foregroundStyle(game.message == nil ? palette.foreground : palette.accent)
-                .lineLimit(typeSize.isAccessibilitySize ? 8 : 2, reservesSpace: !typeSize.isAccessibilitySize)
+                .lineLimit(typeSize.isAccessibilitySize ? 8 : (game.mode == .tutorial ? 3 : 2), reservesSpace: !typeSize.isAccessibilitySize)
                 .accessibilityAddTraits(.updatesFrequently)
             if game.mode == .daily, game.seed != GameMode.dailySeed(), game.puzzle != nil {
                 Text("保存した日の問題（\(String(game.seed))）").font(.caption).foregroundStyle(.secondary)
@@ -338,71 +555,432 @@ struct GameView: View {
     }
 
     private var controls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { hintButton; undoButton; resetButton }
-            VStack { HStack { hintButton; undoButton }; resetButton }
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack { hintButton; undoButton; resetButton }
+            } else {
+                HStack(spacing: 8) { hintButton; undoButton; resetButton }
+            }
         }
+        .font(.subheadline.weight(.medium))
         .buttonStyle(.bordered)
-        .controlSize(.large)
+        .controlSize(.regular)
     }
-    private var hintButton: some View {
-        Button("ヒント \(game.hintsLeft)") { game.hint() }
-            .disabled(game.hintsLeft == 0 || game.highlighted != nil || game.isFinished || game.isPaused || game.mode == .tutorial)
+    @ViewBuilder private var hintButton: some View {
+        if game.hintsLeft == 0 {
+            Button {
+                if game.canReplayGuide { game.replayGuide() }
+                else { showsRewardOffer = true }
+            } label: {
+                Label("道案内", systemImage: "sparkles")
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .tint(palette.accent)
+            .disabled((!game.canRequestSuperHint && !game.canReplayGuide) || game.isPaused || rewardedHints.isBusy)
+            .accessibilityHint(game.canReplayGuide ? "案内済みの道をもう一度表示します。広告は不要です" : "広告を見ると次の区間を案内します")
+        } else {
+            Button { game.hint() } label: {
+                Text("ヒント \(game.hintsLeft)").frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .disabled(game.highlighted != nil || game.isFinished || game.isPaused || game.mode == .tutorial)
+        }
+    }
+    private func showRewardedHint() {
+        guard let token = game.beginSuperHintReward() else { return }
+        rewardedHints.show(reward: { _ = game.earnSuperHint(token) },
+                           completion: { game.cancelSuperHintReward(token) })
+        updateActivity()
     }
     private var undoButton: some View {
-        Button("ひとつ戻す") { game.undo() }.disabled(game.route.isEmpty || game.isFinished)
+        Button { game.undo() } label: {
+            Text("戻す").frame(maxWidth: .infinity, minHeight: 32)
+        }.disabled(game.route.isEmpty || game.isFinished)
     }
     private var resetButton: some View {
-        Button("やり直す") { game.reset() }
+        Button {
+            if game.canUndoReset { game.undoReset() } else { game.resetWithUndo() }
+        } label: {
+            Text(game.canUndoReset ? "取り消す" : "やり直す")
+                .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .accessibilityLabel(game.canUndoReset ? "やり直しを取り消す" : "やり直す")
+        .disabled(game.isPaused || (!game.canUndoReset && game.route.isEmpty && game.highlighted == nil))
     }
     private var completion: some View {
-        VStack(spacing: 14) {
-            Text("ひと筆、完成！").font(.title.bold()).foregroundStyle(palette.accent)
-            Text("\(game.mode.title)  \(GameModel.timeString(game.elapsed(at: Date())))")
-            if let completionMessage = game.completionMessage {
-                Text(completionMessage).multilineTextAlignment(.center)
+        CompletionPanel(
+            summary: "\(game.mode.title)  \(GameModel.timeString(game.elapsed(at: Date())))",
+            message: game.completionMessage,
+            verdict: game.verdict,
+            challengeURL: game.challenge?.url,
+            challengeMessage: "\(game.mode.title)・\(GameModel.timeString(TimeInterval(game.challenge?.seconds ?? 0)))・ヒント使用\(3 - game.hintsLeft)回。このタイムに挑戦！アプリの「リンクで対戦」にリンクを貼り付けてね。",
+            shareText: game.shareText,
+            next: nextPuzzle,
+            retry: {
+                showsResult = false
+                Task { await game.load(game.mode, seed: game.seed, rival: game.rival) }
+            },
+            calendar: { showsProgress = true },
+            dismiss: { showsResult = false },
+            isReturnCompletion: game.isReturnCompletion,
+            completedRoute: game.route,
+            boardSize: game.puzzle?.size ?? game.mode.size
+        )
+    }
+
+}
+
+/// A screen overlay, independent of the board's size and any underlying scroll position.
+struct CompletionPanel: View {
+    @State private var sharesExpanded = false
+    @Environment(\.hitofudePalette) private var palette
+    @AccessibilityFocusState private var titleFocused: Bool
+    let summary: String
+    let message: String?
+    let verdict: String?
+    let challengeURL: URL?
+    let challengeMessage: String
+    let shareText: String
+    let next: () -> Void
+    let retry: () -> Void
+    let calendar: () -> Void
+    let dismiss: () -> Void
+    var isReturnCompletion = false
+    var completedRoute: [Cell] = []
+    var boardSize = 4
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            // Completion and primary choices fit together at standard text sizes.
+            fullContent.fixedSize(horizontal: false, vertical: true)
+            // Large accessibility text / landscape retain a reachable next action.
+            ScrollView {
+                VStack(spacing: 8) { details; secondaryActions }
+                    .frame(maxWidth: .infinity)
             }
-            Button("もう一問", action: nextPuzzle).buttonStyle(.borderedProminent).controlSize(.large)
-            if let verdict = game.verdict {
-                Text(verdict).font(.headline)
-                Button("同じ問題で再挑戦") {
-                    showsResult = false
-                    Task { await game.load(game.mode, seed: game.seed, rival: game.rival) }
-                }.buttonStyle(.bordered)
-            }
-            if let challenge = game.challenge {
-                ShareLink(item: challenge.url,
-                          subject: Text("ヒトフデで対戦しよう"),
-                          message: Text("\(game.mode.title)・\(GameModel.timeString(TimeInterval(challenge.seconds)))・ヒント使用\(3 - game.hintsLeft)回。このタイムに挑戦！アプリの「リンクで対戦」にリンクを貼り付けてね。")) {
-                    Label("挑戦リンクを送る", systemImage: "person.2.wave.2")
-                }.buttonStyle(.bordered)
-            }
-            ShareLink(item: game.shareText) { Label(game.rival == nil ? "結果を共有" : "対戦結果を返信", systemImage: "square.and.arrow.up") }
-                .buttonStyle(.bordered)
-            Button("達成カレンダーを見る") { showsResult = false; pendingDestination = .progress }
+            .safeAreaInset(edge: .top, spacing: 8) { heading }
+            .safeAreaInset(edge: .bottom, spacing: 8) { nextButton }
         }
-        .padding(20).frame(maxWidth: .infinity)
-        .background(palette.soft, in: RoundedRectangle(cornerRadius: 20))
+        .padding(16)
+        .frame(maxWidth: 440)
+        .background {
+            if isReturnCompletion {
+                ReturnCelebrationArtwork()
+                    .clipShape(RoundedRectangle(cornerRadius: 24))
+            }
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(palette.foreground.opacity(0.18)))
+        .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .onAppear { titleFocused = true }
+    }
+
+    // Exposed internally so tests measure the full, non-scrolling content, not a clipped container.
+    var fullContent: some View {
+        VStack(spacing: 8) { heading; details; nextButton; secondaryActions }
+    }
+
+    private var heading: some View {
+        HStack(spacing: 4) {
+            Text(isReturnCompletion ? "おかえりなさい！" : "ひと筆、完成！").font(.title2.bold())
+                .foregroundStyle(palette.accent)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($titleFocused)
+            Spacer(minLength: 0)
+            Button(action: dismiss) {
+                Image(systemName: "xmark.circle.fill").font(.title2)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("結果を閉じて盤面を見る")
+        }
+    }
+
+    private var details: some View {
+        VStack(spacing: 4) {
+            CompletedRouteArtwork(route: completedRoute, size: boardSize)
+                .frame(width: 176, height: 176)
+                .padding(.vertical, 8)
+            if isReturnCompletion {
+                Text("また一筆、つながりました。")
+                    .font(.headline).foregroundStyle(palette.accent)
+            }
+            if let message {
+                // Keep milestone/best-time feedback without repeating the welcome phrase.
+                Text(isReturnCompletion ? message.replacingOccurrences(of: "また一筆、つながりました。\n", with: "") : message)
+                    .font(.subheadline)
+            }
+            if let verdict { Text(verdict).font(.subheadline.bold()) }
+            Text(summary).font(.caption).foregroundStyle(.secondary)
+        }.multilineTextAlignment(.center)
+    }
+
+    private var nextButton: some View {
+        VStack(spacing: 4) {
+            Button(action: next) {
+                Text("もう一問").bold().frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("completion-next-puzzle")
+            Button(action: dismiss) {
+                Text("今日はここまで").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .accessibilityHint("完成した盤面に戻ります。記録は保存されています")
+        }
+    }
+
+    private var secondaryActions: some View {
+        DisclosureGroup("共有・記録", isExpanded: $sharesExpanded) {
+          VStack(spacing: 4) {
+            if verdict != nil {
+                Button(action: retry) {
+                    Text("同じ問題で再挑戦").frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+            if let challengeURL {
+                ShareLink(item: challengeURL, subject: Text("ヒトフデで対戦しよう"), message: Text(challengeMessage)) {
+                    Label("挑戦リンクを送る", systemImage: "person.2.wave.2")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+            ShareLink(item: shareText) {
+                Label(verdict == nil ? "結果を共有" : "対戦結果を返信", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            Button(action: calendar) {
+                Text("達成カレンダーを見る").frame(maxWidth: .infinity, minHeight: 44)
+            }
+          }
+        }.padding(.top, 4)
+    }
+}
+
+/// The player's actual completed route, rather than a generic celebration icon.
+private struct CompletedRouteArtwork: View {
+    @Environment(\.hitofudePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let route: [Cell]
+    let size: Int
+    @State private var visible = false
+
+    var body: some View {
+        GeometryReader { geometry in
+            let step = geometry.size.width / CGFloat(max(size, 1))
+            ZStack {
+                RoundedRectangle(cornerRadius: 16).fill(palette.soft)
+                Path { path in
+                    for (index, cell) in route.enumerated() {
+                        let point = CGPoint(x: (CGFloat(cell.column) + 0.5) * step,
+                                            y: (CGFloat(cell.row) + 0.5) * step)
+                        if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                }
+                .trim(from: 0, to: visible || reduceMotion ? 1 : 0)
+                .stroke(palette.accent, style: StrokeStyle(lineWidth: max(3, step * 0.16), lineCap: .round, lineJoin: .round))
+            }
+        }
+        .accessibilityLabel("すべてのマスをつないだ、完成した一筆")
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.65)) { visible = true }
+        }
+    }
+}
+
+// Decoration stays behind the result, never captures taps or delays its actions.
+private struct ReturnCelebrationArtwork: View {
+    @Environment(\.hitofudePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var strokeEnd: CGFloat = 0
+    @State private var starsVisible = false
+    @State private var played = false
+    private let stars: [CGPoint] = [
+        CGPoint(x: 0.06, y: 0.28), CGPoint(x: 0.12, y: 0.12),
+        CGPoint(x: 0.39, y: 0.035), CGPoint(x: 0.70, y: 0.045),
+        CGPoint(x: 0.94, y: 0.14), CGPoint(x: 0.91, y: 0.32),
+        CGPoint(x: 0.04, y: 0.62), CGPoint(x: 0.96, y: 0.76)
+    ]
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            let settled = reduceMotion || scenePhase != .active
+            ZStack {
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(palette.accent.opacity(0.08))
+                Path { path in
+                    path.move(to: CGPoint(x: -10, y: size.height * 0.45))
+                    path.addQuadCurve(to: CGPoint(x: size.width + 10, y: size.height * 0.22),
+                                      control: CGPoint(x: size.width * 0.35, y: -size.height * 0.12))
+                }
+                .trim(from: 0, to: settled ? 1 : strokeEnd)
+                .stroke(palette.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .shadow(color: palette.accent.opacity(0.6), radius: 8)
+                .opacity(settled || starsVisible ? 0.10 : 0.65)
+                ForEach(stars.indices, id: \.self) { index in
+                    Image(systemName: "sparkle")
+                        .font(.system(size: index.isMultiple(of: 3) ? 24 : 15, weight: .medium))
+                        .foregroundStyle(palette.accent)
+                        .scaleEffect(settled || starsVisible ? 1 : 0.35)
+                        .opacity(settled || starsVisible ? 0.5 : 0)
+                        .position(x: size.width * stars[index].x, y: size.height * stars[index].y)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: "\(reduceMotion)-\(scenePhase)") {
+            guard !reduceMotion, scenePhase == .active else { return }
+            if played {
+                strokeEnd = 1
+                starsVisible = true
+                return
+            }
+            played = true
+            withAnimation(.easeOut(duration: 0.7)) { strokeEnd = 1 }
+            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.35)) { starsVisible = true }
+        }
+    }
+}
+
+// Receive coalesced UIKit samples without publishing per-pixel SwiftUI state.
+private struct BoardTouchSurface: UIViewRepresentable {
+    let size: Int
+    let identifier: UInt32
+    let enabled: Bool
+    let onCells: ([Cell]) -> Void
+
+    func makeUIView(context: Context) -> BoardTouchView { BoardTouchView() }
+
+    func updateUIView(_ view: BoardTouchView, context: Context) {
+        if view.input.boardSize != size || view.input.identifier != identifier {
+            view.input.cancelStroke()
+        }
+        view.input.boardSize = size
+        view.input.identifier = identifier
+        view.input.onCells = onCells
+        view.isUserInteractionEnabled = enabled
+        if view.input.isEnabled != enabled { view.input.isEnabled = enabled }
+    }
+}
+
+private final class BoardTouchView: UIView {
+    let input = BoardStrokeRecognizer(target: nil, action: nil)
+    private var previousSize: CGSize = .zero
+
+    init() {
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        isMultipleTouchEnabled = true
+        accessibilityElementsHidden = true
+        input.cancelsTouchesInView = true
+        input.delaysTouchesBegan = false
+        addGestureRecognizer(input)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != previousSize { input.cancelStroke(); previousSize = bounds.size }
+    }
+}
+
+private final class BoardStrokeRecognizer: UIGestureRecognizer {
+    var boardSize = 0
+    var identifier: UInt32 = 0
+    var onCells: (([Cell]) -> Void)?
+    private var activeTouch: UITouch?
+    private var trace = BoardTrace()
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard activeTouch == nil, let touch = touches.first else { return }
+        activeTouch = touch
+        trace.reset()
+        state = .began // Claim the board immediately rather than waiting for a scroll threshold.
+        consume(touch, event: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        state = .changed
+        consume(touch, event: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        consume(touch, event: event)
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { cancelStroke() }
+
+    override func reset() {
+        super.reset()
+        trace.reset()
+        activeTouch = nil
+    }
+
+    func cancelStroke() {
+        if activeTouch != nil { state = .cancelled }
+        trace.reset()
+        activeTouch = nil
+    }
+
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+        false // The scroll fallback must not steal a stroke that began on the board.
+    }
+
+    private func consume(_ touch: UITouch, event: UIEvent) {
+        guard let view else { return }
+        let history = event.coalescedTouches(for: touch) ?? []
+        let samples = (history.isEmpty ? [touch] : history).map { $0.location(in: view) }
+        var cells: [Cell] = []
+        for point in samples {
+            guard view.bounds.contains(point) else { trace.reset(); continue }
+            for cell in trace.cells(to: point, width: view.bounds.width, size: boardSize) {
+                if cells.last != cell { cells.append(cell) }
+            }
+        }
+        if !cells.isEmpty { onCells?(cells) }
     }
 }
 
 private struct BoardView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealedGuideCount = 0
+    @State private var glowingGuideIndex: Int?
+    @State private var playedGuideCue: UUID?
     @Environment(\.hitofudePalette) private var palette
     @ObservedObject var game: GameModel
     let puzzle: Puzzle
-    @State private var trace = BoardTrace()
-    @GestureState private var isTracing = false
+    var previewCorrection: Cell? = nil
+    var notation: PuzzleNotation = .numbers
 
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let step = width / CGFloat(puzzle.size)
+            let orders = Dictionary(uniqueKeysWithValues: game.route.enumerated().map { ($0.element, $0.offset + 1) })
+            let solution = Dictionary(uniqueKeysWithValues: game.guidePreview.prefix(revealedGuideCount).map { (puzzle.path[$0], $0 + 1) })
+            let nextClue = game.nextClue
             ZStack {
                 RoundedRectangle(cornerRadius: 18).fill(palette.cell)
                 ForEach(0..<(puzzle.size * puzzle.size), id: \.self) { index in
-                    cellView(index: index, step: step)
+                    cellView(index: index, step: step, order: orders[Cell(row: index / puzzle.size, column: index % puzzle.size)], nextClue: nextClue, solution: solution[Cell(row: index / puzzle.size, column: index % puzzle.size)])
                 }
+                Path { path in
+                    for (offset, index) in game.guidePreview.prefix(revealedGuideCount).enumerated() {
+                        let point = center(of: puzzle.path[index], step: step)
+                        if offset == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                }
+                .stroke(palette.accent.opacity(0.75), style: StrokeStyle(lineWidth: max(3, step * 0.07), lineCap: .round, dash: [4, 5]))
+                .shadow(color: palette.accent.opacity(0.45), radius: 5)
+                .allowsHitTesting(false).accessibilityHidden(true)
                 Path { path in
                     for (index, cell) in game.route.enumerated() {
                         let point = center(of: cell, step: step)
@@ -416,41 +994,81 @@ private struct BoardView: View {
             .padding(0)
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(palette.foreground, lineWidth: 2).allowsHitTesting(false))
             .contentShape(Rectangle())
-            .highPriorityGesture(DragGesture(minimumDistance: 0)
-                .updating($isTracing) { _, state, _ in state = true }
-                .onChanged { value in
-                    for cell in trace.cells(to: value.location, width: width, size: puzzle.size) { game.step(cell) }
-                }
-                .onEnded { _ in trace.reset() })
-            .onChange(of: isTracing) { _, tracing in if !tracing { trace.reset() } }
-            .onChange(of: game.isPaused) { _, _ in trace.reset() }
-            .onChange(of: game.seed) { _, _ in trace.reset() }
-            .onChange(of: width) { _, _ in trace.reset() }
+            .overlay {
+                BoardTouchSurface(size: puzzle.size, identifier: game.seed,
+                                  enabled: !game.isPaused && !game.isFinished && !game.isLoading,
+                                  onCells: game.trace)
+                    .accessibilityHidden(true)
+            }
         }
+        .task(id: "\(game.guideCue)-\(game.isPaused)-\(game.isFinished)") {
+            glowingGuideIndex = nil
+            guard !game.isPaused, !game.isFinished, playedGuideCue != game.guideCue else { return }
+            let cue = game.guideCue
+            let initialRoute = game.route
+            revealedGuideCount = reduceMotion ? game.guidePreview.count : 0
+            if !reduceMotion {
+                for (offset, index) in game.guidePreview.enumerated() {
+                    guard !Task.isCancelled, playedGuideCue != cue else { return }
+                    guard game.route == initialRoute else {
+                        revealedGuideCount = game.guidePreview.count
+                        glowingGuideIndex = nil
+                        playedGuideCue = cue
+                        return
+                    }
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        revealedGuideCount = offset + 1
+                        glowingGuideIndex = index
+                    }
+                    if offset > 0 { GameAudio.shared.play(.step(index: index, total: puzzle.path.count)) }
+                    do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                }
+            }
+            glowingGuideIndex = nil
+            playedGuideCue = cue
+        }
+
     }
 
-    private func cellView(index: Int, step: CGFloat) -> some View {
+
+    private func cellView(index: Int, step: CGFloat, order: Int?, nextClue: Int?, solution: Int?) -> some View {
         let cell = Cell(row: index / puzzle.size, column: index % puzzle.size)
-        let order = game.route.firstIndex(of: cell).map { $0 + 1 }
-        let clue = puzzle.clues[cell]
-        let clueLabel = clue.map { "数字\($0)" } ?? "空白"
+        let clue = solution ?? puzzle.clues[cell]
+        let clueLabel = clue.map { notation.accessibleClue($0) } ?? "空白"
         let orderLabel = order.map { "、\($0)番目に通過" } ?? ""
-        let isTarget = clue != nil && clue == game.nextClue
+        let isTarget = clue != nil && clue == nextClue
         let isHint = game.highlighted == cell
-        let hintLabel = isHint ? "ヒント：次に進むマス" : isTarget ? "次に目指す数字" : ""
+        let isReturnPoint = (previewCorrection ?? game.correctionCell) == cell
+        let isPracticeTarget = game.tutorialTarget == cell
+        let hintLabel = isHint ? "ヒント：\(game.hintNumber ?? game.route.count + 1)番目に進むマス" : isTarget ? (notation == .alphabet ? "次に目指す文字" : "次に目指す数字") : ""
         return Button { game.step(cell) } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(isHint ? palette.accent.opacity(0.35) :
                           order != nil ? palette.accent.opacity(0.16) : palette.soft.opacity(0.5))
                 if let number = clue ?? order {
-                    Text("\(number)")
+                    Text(notation.symbol(number))
                         .font(.system(size: max(14, step * 0.38), weight: clue != nil ? .bold : .regular, design: .rounded))
                         .foregroundStyle(palette.foreground)
                 }
+                if isReturnPoint {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(palette.accent, lineWidth: 4)
+                    Text("戻る位置").font(.system(size: max(8, step * 0.13), weight: .bold))
+                        .padding(2).background(palette.accent, in: Capsule()).foregroundStyle(palette.background)
+                        .offset(y: -step * 0.30)
+                } else if isPracticeTarget {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(palette.accent, style: StrokeStyle(lineWidth: 3, dash: [4]))
+                }
+                if let glowingGuideIndex, puzzle.path.indices.contains(glowingGuideIndex), puzzle.path[glowingGuideIndex] == cell {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(palette.accent, lineWidth: 3)
+                        .shadow(color: palette.accent, radius: 8)
+                    Image(systemName: "sparkle").font(.caption.bold())
+                        .foregroundStyle(palette.accent).offset(x: step * 0.26, y: -step * 0.26)
+                }
                 if isHint {
                     RoundedRectangle(cornerRadius: 8).strokeBorder(palette.accent, lineWidth: 3)
-                    VStack { HStack { Spacer(); Text("\(game.route.count + 1)").font(.caption2.bold()).padding(3).background(palette.accent, in: Capsule()).foregroundStyle(palette.background) }; Spacer() }
+                    VStack { HStack { Spacer(); Text(notation.symbol(game.hintNumber ?? game.route.count + 1)).font(.caption2.bold()).padding(3).background(palette.accent, in: Capsule()).foregroundStyle(palette.background) }; Spacer() }
                 } else if isTarget {
                     RoundedRectangle(cornerRadius: 8).strokeBorder(palette.foreground.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [3]))
                 }
@@ -460,7 +1078,7 @@ private struct BoardView: View {
         .buttonStyle(.plain)
         .position(center(of: cell, step: step))
         .accessibilityLabel("\(cell.row + 1)行\(cell.column + 1)列、\(clueLabel)\(orderLabel)")
-        .accessibilityHint(hintLabel)
+        .accessibilityHint(isReturnPoint ? "ここまで戻って案内します" : isPracticeTarget ? "練習で次に進むマス" : hintLabel)
     }
 
     private func center(of cell: Cell, step: CGFloat) -> CGPoint {
@@ -576,41 +1194,43 @@ private struct ProgressCalendarView: View {
 
 #Preview { GameView() }
 
-struct DifficultyTabs: View {
+struct DifficultySelector: View {
     let selected: GameMode
     let isLoading: Bool
     let select: (GameMode) -> Void
     @Environment(\.hitofudePalette) private var palette
 
-    // All five modes remain visible; narrow screens and large text wrap into rows.
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("難易度・きょうの1問").font(.caption).foregroundStyle(.secondary)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(playModes) { mode in modeButton(mode).fixedSize(horizontal: true, vertical: false) }
+        Menu {
+            ForEach([GameMode.daily, .easy, .medium, .hard, .oni]) { mode in
+                Button { select(mode) } label: {
+                    if selected == mode {
+                        Label(mode.title, systemImage: "checkmark")
+                    } else {
+                        Text(mode.title)
+                    }
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
-                    ForEach(playModes) { mode in modeButton(mode) }
-                }
+                .accessibilityIdentifier("mode-" + mode.rawValue)
             }
-        }
-    }
-
-    private var playModes: [GameMode] { [.daily, .easy, .medium, .hard, .oni] }
-
-    private func modeButton(_ mode: GameMode) -> some View {
-        Button { select(mode) } label: {
-            Text(mode.title).font(.subheadline.bold())
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(selected == mode ? palette.accent : palette.soft, in: Capsule())
-                .foregroundStyle(selected == mode ? palette.background : palette.foreground)
+        } label: {
+            HStack(spacing: 8) {
+                Text("難易度").foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Text(selected.title).bold()
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(palette.soft, in: RoundedRectangle(cornerRadius: 14))
+            .foregroundStyle(palette.foreground)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected == mode ? .isSelected : [])
-        .accessibilityIdentifier("mode-" + mode.rawValue)
+        .accessibilityLabel("難易度")
+        .accessibilityValue(selected.title)
+        .accessibilityHint("タップして難易度や、きょうの1問を選びます")
+        .accessibilityIdentifier("difficulty-selector")
         .disabled(isLoading)
     }
 
@@ -662,5 +1282,34 @@ struct PlayScreenLayout: Layout {
             subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
                                  anchor: .topLeading, proposal: ProposedViewSize(frame.size))
         }
+    }
+}
+
+// Safari keeps the web sharing flow and browser privacy controls intact.
+// Recipients use the same HTTPS page without needing TestFlight or an account.
+private struct PuzzleLetterView: UIViewControllerRepresentable {
+    var url = URL(string: HitofudeLinks.letterPage + "?inApp=1")!
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(onClose: { dismiss() }) }
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let configuration = SFSafariViewController.Configuration()
+        configuration.entersReaderIfAvailable = false
+        let controller = SFSafariViewController(
+            url: url,
+            configuration: configuration
+        )
+        controller.delegate = context.coordinator
+        controller.dismissButtonStyle = .close
+        return controller
+    }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+
+    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+        let onClose: () -> Void
+        init(onClose: @escaping () -> Void) { self.onClose = onClose }
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { onClose() }
     }
 }

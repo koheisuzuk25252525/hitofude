@@ -8,11 +8,7 @@ struct FeedbackView: View {
     private let categories = ["不具合", "操作しづらい", "難しすぎる", "よかった", "その他"]
 
     private var report: String { "【\(category)】\n\(note)\n\n\(context)" }
-    private var issueURL: URL {
-        var url = URLComponents(string: "https://github.com/koheisuzuk25252525/hitofude/issues/new")!
-        url.queryItems = [URLQueryItem(name: "title", value: "[iOS] \(category)"), URLQueryItem(name: "body", value: report)]
-        return url.url!
-    }
+    private var destination: FeedbackDestination { FeedbackDestination(category: category, report: report) }
 
     var body: some View {
         NavigationStack {
@@ -30,9 +26,9 @@ struct FeedbackView: View {
                 Section("一緒に添える情報") { Text(context).font(.footnote).textSelection(.enabled) }
                 Section {
                     ShareLink(item: report) { Label("報告文を共有・コピー", systemImage: "square.and.arrow.up") }
-                    Link("GitHubで報告する", destination: issueURL)
+                    Link(destination.title, destination: destination.url)
                 } footer: {
-                    Text("自動送信はしません。共有先は自分で選べます。GitHubはアカウントが必要で、投稿すると内容が公開されます。TestFlightのフィードバックにも、この報告文を使えます。")
+                    Text(destination.footer)
                 }
             }
             .navigationTitle("不具合・感想を送る")
@@ -58,12 +54,37 @@ struct AnalyticsSettingsView: View {
                 Section("送る情報について") {
                     Text("アプリのインストールや一回の挑戦を区別する識別子、端末・OS・アプリの情報や、おおよその地域も扱います。完全に匿名のデータではありません。氏名、メールアドレス、入力した感想、問題の答えやなぞった経路は計測に送りません。広告目的では利用しません。")
                     Text("オフにすると以降の計測を止め、端末内の計測データと計測用のアプリ識別子をリセットします。ゲームの記録は消えません。すでに送信したデータをGoogle側から削除する操作ではありません。")
-                    Link("プライバシーポリシー", destination: URL(string: "https://koheisuzuk25252525.github.io/hitofude/privacy.html")!)
+                    Link("プライバシーポリシー", destination: HitofudeLinks.privacy)
                 }
             }
             .navigationTitle("プレイ状況の計測")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
+        }
+    }
+}
+
+/// Where the player sends a report. Nothing is sent automatically; the player chooses to open it.
+struct FeedbackDestination {
+    let title: String
+    let url: URL
+    let footer: String
+
+    init(category: String, report: String, form: String = HitofudeLinks.feedbackForm,
+         email: String = HitofudeLinks.feedbackEmail) {
+        if let formURL = URL(string: form), formURL.scheme == "https" {
+            title = "フォームで送る"
+            url = formURL
+            footer = "自動送信はしません。「報告文を共有・コピー」でコピーしてから、フォームに貼り付けてください。"
+        } else {
+            var mail = URLComponents()
+            mail.scheme = "mailto"
+            mail.path = email
+            mail.queryItems = [URLQueryItem(name: "subject", value: "ヒトフデ iOS：\(category)"),
+                               URLQueryItem(name: "body", value: report)]
+            title = "メールで送る"
+            url = mail.url ?? URL(string: "mailto:" + email)!
+            footer = "自動送信はしません。送る前にメールの内容を確認できます。"
         }
     }
 }
