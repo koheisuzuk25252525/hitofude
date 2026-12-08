@@ -423,10 +423,13 @@ final class GameModel: ObservableObject {
 
     var shareText: String {
         let summary = "ヒトフデ \(mode.title) \(puzzle?.size ?? 0)×\(puzzle?.size ?? 0) \(Self.timeString(finalTime ?? elapsed(at: now())))\nヒント \(3 - hintsLeft)回\(superHintUnlocked ? "・道案内使用" : "")\nseed: \(seed)"
-        guard let rival, let finalTime else { return summary }
+        guard let rival, let finalTime else { return summary + "\n" + Self.shareTag }
         let seconds = Int(finalTime.rounded())
-        return summary + "\nリンクを送った人：\(Self.timeString(TimeInterval(rival.seconds)))\n挑戦した人：\(Self.timeString(TimeInterval(seconds)))\nタイム差：\(abs(seconds - rival.seconds))秒\n\(verdict ?? "")"
+        return summary + "\nリンクを送った人：\(Self.timeString(TimeInterval(rival.seconds)))\n挑戦した人：\(Self.timeString(TimeInterval(seconds)))\nタイム差：\(abs(seconds - rival.seconds))秒\n\(verdict ?? "")\n" + Self.shareTag
     }
+
+    /// 結果の共有文の最後に付ける、ハッシュタグと公式アカウント。
+    static let shareTag = "#ヒトフデ @MinnanoIdeaGame"
 
     private func record(_ event: PlayEvent, reason: String? = nil) {
         let total = (puzzle?.size ?? mode.size) * (puzzle?.size ?? mode.size)
