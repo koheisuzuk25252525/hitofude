@@ -132,8 +132,8 @@ Google Mobile Ads 12.14.0 と Google 公式のテストIDのみを使います�
 - 手紙画面はアプリ内Safariで公開Web版を開きます。作成・プレビュー・共有・受け取りには通信が必要です。入力は1〜9文字。「私」「あなた」は自動で付き、完成後に文字が線に沿って現れます。
 - 手紙を開いている間は通常パズルのタイマーを止めます。閉じると元の盤面・経路に戻ります。
 - 相手は共有されたHTTPSリンクをSafari等で開きます。アプリへの自動遷移・手紙の保存箱・受信通知はありません。返事は「自分も一通つくる」から作成して普段のメッセージアプリで送り返せます。
-- Webページが公開され、別の端末から `https://koheisuzuk25252525.github.io/hitofude/letter.html` にアクセスできることを確認してから配布します。
-- 配布中の1.0（2）に対し、この更新は1.0（3）です。既存のBundle ID `com.koheisuzuk25252525.hitofude` とTeam `93749WHY5S` を設定しています。XcodeのAccountsに所有者のApple IDでログインし、同じTeamでArchiveしてください。すでにBuild 3以上を別途アップロードした場合は、それより大きい番号に変更してください。
+- Webページが公開され、別の端末から `https://minnano-idea.github.io/hitofude/letter.html` にアクセスできることを確認してから配布します。
+- 配布中の1.0（2）に対し、この更新は1.0（3）です。当時のBundle IDとTeam `93749WHY5S` を設定していました（Bundle IDは現在 `io.github.minnanoidea.hitofude`）。XcodeのAccountsに所有者のApple IDでログインし、同じTeamでArchiveしてください。すでにBuild 3以上を別途アップロードした場合は、それより大きい番号に変更してください。
 
 ### 実機で確認すること
 
@@ -153,7 +153,7 @@ Google Mobile Ads 12.14.0 と Google 公式のテストIDのみを使います�
 
 `feat/ios-letter-links` を使用します。ビルド4以前にはリンクから手紙を開く処理がないため、更新が必要です。
 
-- XcodeのSigning & CapabilitiesにAssociated Domainsが必要です。entitlementsには `applinks:koheisuzuk25252525.github.io` を設定済みです。Automatic Signingで、その権限を含むプロビジョニングプロファイルを作成してArchiveします。
+- XcodeのSigning & CapabilitiesにAssociated Domainsが必要です。entitlementsには公開ドメインの `applinks:` を設定済みです。Automatic Signingで、その権限を含むプロビジョニングプロファイルを作成してArchiveします。
 - 公開ドメインのAASAファイルとApple CDNへの反映を確認します。Appleのキャッシュや利用者のブラウザ選択により、リンクがWebに残ることもあります。「アプリでこの手紙を開く」ボタンはカスタムURLスキームによる明示的な入口です。
 - 未インストール時はWebで遊べます。`letter-links.js` の `appStoreURL` に実在する公開App Store URL、または `testFlightURL` に所有者から提供された公開招待リンクを設定した場合だけ、対応する入手ボタンが表示されます。未公開アプリのApp Store URLは推測しません。
 - 新規インストール後に手紙を自動復元するDeferred Deep Linkは実装していません。インストール後に元の手紙リンクをもう一度開きます。
@@ -165,8 +165,17 @@ Google Mobile Ads 12.14.0 と Google 公式のテストIDのみを使います�
 1.0（6）の審査通過後、アプリ内のURLを作者名の入らない `minnano-idea.github.io` に替えました。
 
 - 挑戦リンク・手紙・プライバシーポリシー・サポートのリンク先は `https://minnano-idea.github.io/hitofude/`。URLは `Puzzle.swift` の `HitofudeLinks` にまとめています。
-- 1.0（6）以前に共有された `koheisuzuk25252525.github.io` の挑戦リンク・手紙リンクも、引き続きアプリで開けます（開いた手紙は新しいページで表示します）。
-- entitlementsの Associated Domains は `applinks:minnano-idea.github.io` と `applinks:koheisuzuk25252525.github.io` の2つです。Xcodeの自動署名でプロファイルが更新されることを確認してからArchiveします。
-- AASAファイルは `minnano-idea/minnano-idea.github.io` の `.well-known/apple-app-site-association` と `apple-app-site-association`（ドメイン直下）に置きます。旧ドメイン側のファイル（`koheisuzuk25252525/koheisuzuk25252525.github.io`）は消さないでください。
+- entitlementsの Associated Domains は `applinks:minnano-idea.github.io` だけです。Xcodeの自動署名でプロファイルが更新されることを確認してからArchiveします。
+- AASAファイルは `minnano-idea/minnano-idea.github.io` の `.well-known/apple-app-site-association` と `apple-app-site-association`（ドメイン直下）に置きます。
 - 「不具合・感想を送る」は、`HitofudeLinks.feedbackForm` のGoogleフォームを開きます。報告文は「報告文を共有・コピー」でコピーして貼り付けます。送り先はこのフォームだけで、メールの選択肢はありません（1.0 / Build 8 から）。
 - App Store Connectのプライバシーポリシー URL・サポート URL（必要ならマーケティング URL）も新しいURLに替えます。
+
+
+## 識別子の作り直し（2026/12）
+
+公開前に、表に出る名前を minnano-idea にそろえました。
+
+- Bundle ID は `io.github.minnanoidea.hitofude`（テストは `io.github.minnanoidea.hitofude.tests`）。App Store Connect には、このBundle IDで新しいアプリを登録します。
+- 旧アプリでのTestFlightの記録・テスターは引き継がれません。テスターは招待し直し、アプリを入れ直します。
+- 旧サイト（個人アカウントのGitHub Pages）のリンクは受け付けません。挑戦リンク・手紙リンクは `minnano-idea.github.io` だけです。
+- Firebase の `GoogleService-Info.plist` は、新しいBundle IDで登録し直したものに替えます（Bundle IDが違うとビルドが止まります）。

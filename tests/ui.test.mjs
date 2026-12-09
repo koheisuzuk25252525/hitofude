@@ -323,7 +323,7 @@ try {
   await waitFor('typeof puz !== "undefined" && !!puz');
   check('legacy challenge URL loads expected opponent and seed', await evaluate('[mode,seed,rival.ms,puz.path.length]'), ['easy',1000,12000,25]);
   check('legacy daily data and tutorial flag survived reload', await evaluate("[typeof store.get('daily:20261021'),store.get('tut')]"), ['number',1]);
-  check('OG image resolves and metadata points to canonical HTTPS PNG', await evaluate(`fetch('assets/og-image.png').then(async r=>[r.ok,(await r.blob()).type,document.querySelector('meta[property="og:image"]').content])`), [true,'image/png','https://koheisuzuk25252525.github.io/hitofude/assets/og-image.png']);
+  check('OG image resolves and metadata points to canonical HTTPS PNG', await evaluate(`fetch('assets/og-image.png').then(async r=>[r.ok,(await r.blob()).type,document.querySelector('meta[property="og:image"]').content])`), [true,'image/png','https://minnano-idea.github.io/hitofude/assets/og-image.png']);
   check('no uncaught browser exceptions', errors, []);
   console.log(`PASS ${passed} browser regression checks (Chromium; iPhone Safari device testing remains required)`);
 } finally {

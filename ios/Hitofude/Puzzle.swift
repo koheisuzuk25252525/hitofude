@@ -158,11 +158,10 @@ enum PuzzleGenerator {
     }
 }
 
-/// Public addresses. Links shared before 1.0 (7) used the legacy host, so it is still accepted.
+/// Public addresses. Only the minnano-idea site is accepted.
 enum HitofudeLinks {
     static let host = "minnano-idea.github.io"
-    static let legacyHosts: Set<String> = ["koheisuzuk25252525.github.io"]
-    static let acceptedHosts: Set<String> = legacyHosts.union([host])
+    static let acceptedHosts: Set<String> = [host]
     static let site = "https://minnano-idea.github.io/hitofude/"
     static let privacy = URL(string: site + "privacy.html")!
     static let support = URL(string: site + "support.html")!

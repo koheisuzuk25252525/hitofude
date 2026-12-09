@@ -504,16 +504,13 @@ final class HitofudeTests: XCTestCase {
         }
         XCTAssertEqual(Challenge(mode: .easy, seed: 7, seconds: 20).url.absoluteString,
                        "https://minnano-idea.github.io/hitofude/#c-e-7-20")
-        // Links shared before 1.0 (7) used the legacy host; they must keep working.
-        XCTAssertEqual(Challenge.parse("https://koheisuzuk25252525.github.io/hitofude/#c-h-9-61"),
-                       Challenge(mode: .hard, seed: 9, seconds: 61))
         let base = "https://minnano-idea.github.io/hitofude/"
         for link in ["\(base)#c-x-1-20", "\(base)#c-e-4294967296-20",
                      "\(base)#c-e-1--20", "\(base)#c-e-1-604801",
                      "\(base)#c-e--20", "\(base)#c-e-1-nan",
                      "\(base)#c-e-1-20-extra", "\(base)?x=1#c-e-1-20",
                      "https://example.com/hitofude/#c-e-1-20",
-                     "https://koheisuzuk25252525.github.io.evil.example/hitofude/#c-e-1-20",
+                     "https://old-site.github.io/hitofude/#c-h-9-61",
                      "https://minnano-idea.github.io.evil.example/hitofude/#c-e-1-20",
                      "http://minnano-idea.github.io/hitofude/#c-e-1-20",
                      "https://minnano-idea.github.io/other/#c-e-1-20",
@@ -1491,12 +1488,10 @@ final class LetterLinkTests: XCTestCase {
         return try XCTUnwrap(URL(string: prefix + "#letter=" + payload))
     }
     func testHTTPSAndAppLinksKeepTheWholeLetter() throws {
-        for prefix in ["https://minnano-idea.github.io/hitofude/letter.html",
-                       "https://koheisuzuk25252525.github.io/hitofude/letter.html", "hitofude://letter"] {
+        for prefix in ["https://minnano-idea.github.io/hitofude/letter.html", "hitofude://letter"] {
             let source = try link(text: "いつもありがとう。また遊びに行こうね。", prefix: prefix)
             let destination = try XCTUnwrap(LetterDestination(url: source))
             XCTAssertEqual(destination.webURL.fragment, source.fragment)
-            // Old letters open on the new public page.
             XCTAssertEqual(destination.webURL.host, "minnano-idea.github.io")
             XCTAssertEqual(destination.webURL.path, "/hitofude/letter.html")
             XCTAssertEqual(URLComponents(url: destination.webURL, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "inApp", value: "1")])
@@ -1504,7 +1499,7 @@ final class LetterLinkTests: XCTestCase {
         XCTAssertNotNil(LetterDestination(url: try link(version: 1)))
     }
     func testRejectsOtherRoutesAndMalformedPayloads() throws {
-        for prefix in ["https://example.com/hitofude/letter.html", "http://koheisuzuk25252525.github.io/hitofude/letter.html", "hitofude://other", "https://koheisuzuk25252525.github.io/other.html",
+        for prefix in ["https://example.com/hitofude/letter.html", "https://old-site.github.io/hitofude/letter.html", "hitofude://other",
                        "http://minnano-idea.github.io/hitofude/letter.html", "https://minnano-idea.github.io/other.html",
                        "https://minnano-idea.github.io.evil.example/hitofude/letter.html"] {
             XCTAssertNil(LetterDestination(url: try link(prefix: prefix)))
