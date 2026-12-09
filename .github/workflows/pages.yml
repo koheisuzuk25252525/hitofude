@@ -20,6 +20,7 @@ jobs:
       - name: Web/iOS puzzle generator parity
         run: node tests/native-generator.test.mjs
       - run: node tests/letter.test.mjs
+      - run: node tests/redirect-site.test.mjs
       - name: Browser regression tests
         run: |
           CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)" node tests/ui.test.mjs
@@ -31,6 +32,10 @@ jobs:
     environment: { name: github-pages }
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      # 古いURLは新しいサイト（minnano-idea.github.io/hitofude/）へ移すページだけを出す
+      - run: node scripts/build-redirect-site.mjs _site
       - uses: actions/upload-pages-artifact@v3
-        with: { path: . }
+        with: { path: _site }
       - uses: actions/deploy-pages@v4
