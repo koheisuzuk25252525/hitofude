@@ -6,7 +6,7 @@ Codex・Claude など複数のAIエージェントが同じリポジトリで作
 ## 構成
 - `index.html` … アプリ本体。HTML・CSS・JS をこの1ファイルに収める（ビルド工程なし、外部ライブラリなし）
 - `tests/generator.test.mjs` … 生成器の一意解チェック（`node tests/generator.test.mjs`）
-- `.github/workflows/pages.yml` … main への push で GitHub Pages に公開
+- `.github/workflows/test.yml` … push・PR でテストを実行（公開は minnano-idea/minnano-idea.github.io の `hitofude/` に手でコピーする）
 
 ## 主要な仕組み（index.html 内の区切りコメント順）
 - `seeded RNG` / `generator` … `makePuzzle(R,C,difficulty,rnd)`。ランダムなハミルトン路 → 手がかりを最小化 → 難易度で足し戻す。`countSolutions` で一意性を保証

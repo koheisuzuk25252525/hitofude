@@ -1,4 +1,5 @@
-name: pages
+name: test
+# 公開は minnano-idea/minnano-idea.github.io の hitofude/ で行う（このリポジトリは非公開・Pagesなし）
 on:
   push:
     branches: [main]
@@ -6,8 +7,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -25,17 +24,3 @@ jobs:
         run: |
           CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)" node tests/ui.test.mjs
           CHROMIUM_PATH="$(command -v google-chrome || command -v chromium)" node tests/letter-ui.test.mjs
-  deploy:
-    if: github.event_name != 'pull_request'
-    needs: test
-    runs-on: ubuntu-latest
-    environment: { name: github-pages }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      # 古いURLは新しいサイト（minnano-idea.github.io/hitofude/）へ移すページだけを出す
-      - run: node scripts/build-redirect-site.mjs _site
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: _site }
-      - uses: actions/deploy-pages@v4

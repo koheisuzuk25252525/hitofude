@@ -9,7 +9,7 @@ iOS 17以降、iPhone / iPad向けのネイティブアプリです。画面はS
 3. **⌘R** で起動。未完了なら横一列3マス→4×4の必須チュートリアルが表示されます。
 4. 1から上下左右になぞるか、マスを順番にタップします。数字のマスをその順番に通り、全マスを通るとクリアです。チュートリアル後は保存した通常問題を再開し、保存がなければ5×5の「さくっと1問」へ進みます。
 
-実機で試す場合は、アプリターゲットの **Signing & Capabilities → Team** で自分のApple IDのチームを選び、Bundle Identifierの `com.example.hitofude` を自分用の一意な値に変更します。接続したiPhoneを実行先に選び、必要に応じて端末のDeveloper Modeを有効にして実行してください。Simulatorではチーム設定は不要です。
+実機で試す場合は、アプリターゲットの **Signing & Capabilities → Team** で自分のApple IDのチームを選び、Bundle Identifier（配布用は `io.github.minnanoidea.hitofude`）を、必要なら自分用の一意な値に変更します。接続したiPhoneを実行先に選び、必要に応じて端末のDeveloper Modeを有効にして実行してください。Simulatorではチーム設定は不要です。
 
 ## 実装内容
 
