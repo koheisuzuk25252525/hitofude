@@ -37,20 +37,19 @@ struct HitofudeRootView: View {
     @StateObject private var introduction = OnboardingModel(sounds: GameAudio.shared)
     @Environment(\.scenePhase) private var scenePhase
     @State private var incomingLetter: LetterDestination?
+    @State private var incomingChallenge: Challenge?
 
     var body: some View {
         Group {
-            if introduction.stage == .done { GameView(hasExternalLetter: incomingLetter != nil, onComposeLetter: { incomingLetter = .compose }) }
+            if introduction.stage == .done { GameView(hasExternalLetter: incomingLetter != nil, incomingChallenge: $incomingChallenge, onComposeLetter: { incomingLetter = .compose }) }
             else { IntroductionView(model: introduction) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             introduction.setActive(phase == .active && incomingLetter == nil)
         }
-        .onOpenURL { url in
-            if let destination = LetterDestination(url: url) { incomingLetter = destination }
-        }
+        .onOpenURL { url in open(url) }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-            if let url = activity.webpageURL, let destination = LetterDestination(url: url) { incomingLetter = destination }
+            if let url = activity.webpageURL { open(url) }
         }
         .onChange(of: incomingLetter?.id) { _, _ in
             introduction.setActive(scenePhase == .active && incomingLetter == nil)
@@ -58,6 +57,12 @@ struct HitofudeRootView: View {
         .sheet(item: $incomingLetter) { destination in
             PuzzleLetterView(url: destination.webURL).id(destination.id)
         }
+    }
+
+    /// Letters open their own sheet; challenge links ask before switching the current puzzle.
+    private func open(_ url: URL) {
+        if let destination = LetterDestination(url: url) { incomingLetter = destination }
+        else if let challenge = Challenge.parse(url.absoluteString) { incomingChallenge = challenge }
     }
 }
 
@@ -157,6 +162,7 @@ private struct IntroductionView: View {
 
 struct GameView: View {
     var hasExternalLetter = false
+    @Binding var incomingChallenge: Challenge?
     var onComposeLetter: () -> Void = {}
     @StateObject private var game = GameModel(analytics: PlayAnalytics.shared, sounds: GameAudio.shared)
     @StateObject private var rewardedHints = RewardedHints()
@@ -177,6 +183,7 @@ struct GameView: View {
     @State private var showsChallenge = false
     @State private var challengeInput = ""
     @State private var challengeError: String?
+    @State private var offeredChallenge: Challenge?
     #if DEBUG
     @State private var alphabetPreview = false
     #endif
@@ -279,6 +286,19 @@ struct GameView: View {
             ProgressCalendarView(game: game)
         }
         .sheet(isPresented: $showsChallenge) { challengeSheet }
+        .onChange(of: incomingChallenge, initial: true) { _, challenge in
+            guard let challenge else { return }
+            incomingChallenge = nil
+            showsMore = false
+            showsChallenge = false
+            offeredChallenge = challenge
+        }
+        .alert("友だちからの挑戦", isPresented: Binding(get: { offeredChallenge != nil }, set: { if !$0 { offeredChallenge = nil } }), presenting: offeredChallenge) { challenge in
+            Button("対戦をはじめる") { startChallenge(challenge) }
+            Button("あとで", role: .cancel) { }
+        } message: { challenge in
+            Text("\(challenge.mode.title)・相手のタイム \(GameModel.timeString(TimeInterval(challenge.seconds)))\n今の問題は対戦問題に切り替わります。")
+        }
         .sheet(isPresented: $showsHelp) {
             NavigationStack {
                 ScrollView {
@@ -369,6 +389,14 @@ struct GameView: View {
         Task { await game.load(game.mode == .tutorial ? .easy : game.mode == .daily ? .medium : game.mode) }
     }
 
+    private func startChallenge(_ challenge: Challenge) {
+        offeredChallenge = nil
+        showsChallenge = false
+        showsResult = false
+        challengeInput = ""
+        Task { await game.load(challenge.mode, seed: challenge.seed, rival: challenge) }
+    }
+
     private func chooseMore(_ destination: MoreDestination) {
         pendingDestination = destination
         showsMore = false
@@ -435,7 +463,7 @@ struct GameView: View {
 
     private var connectionActions: some View {
         VStack(spacing: 16) {
-                    Button("リンクで対戦") { chooseMore(.challenge) }.disabled(game.isLoading)
+                    Button("友だちと対戦") { chooseMore(.challenge) }.disabled(game.isLoading)
                     VStack(spacing: 6) {
                         Button { chooseMore(.letter) } label: {
                             Label("一筆の手紙", systemImage: "envelope")
@@ -478,7 +506,18 @@ struct GameView: View {
     private var challengeSheet: some View {
         NavigationStack {
             Form {
-                Section("相手の挑戦リンク") {
+                Section {
+                    if game.isFinished, let url = game.challenge?.url {
+                        ShareLink(item: url, subject: Text("ヒトフデで対戦しよう"), message: Text(challengeMessage)) {
+                            Label("この問題の挑戦リンクを送る", systemImage: "person.2.wave.2")
+                        }
+                    } else {
+                        Text("問題をクリアすると、ここと結果の画面から「挑戦リンク」を送れます。同じ問題とあなたのタイムが届きます。")
+                    }
+                } header: { Text("挑戦を送る") }
+                Section {
+                    Text("届いたリンクを押すと、アプリで対戦が始まります。Web版が開いたときは、リンクをコピーしてここに貼り付けてください。")
+                        .font(.footnote).foregroundStyle(.secondary)
                     TextField("https://…/hitofude/#c-…", text: $challengeInput, axis: .vertical)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -487,29 +526,30 @@ struct GameView: View {
                         challengeInput = texts.first ?? ""
                         challengeError = nil
                     }
-                }
-                Section {
                     if let challenge = Challenge.parse(challengeInput) {
-                        Text("\(challenge.mode.title)・相手 \(GameModel.timeString(TimeInterval(challenge.seconds)))")
+                        Text("\(challenge.mode.title)・相手のタイム \(GameModel.timeString(TimeInterval(challenge.seconds)))")
                     }
-                    Button("この問題で対戦する") {
+                    Button("対戦をはじめる") {
                         guard let challenge = Challenge.parse(challengeInput) else {
                             challengeError = "ヒトフデの挑戦リンクを貼り付けてね"
                             return
                         }
-                        showsChallenge = false
-                        Task { await game.load(challenge.mode, seed: challenge.seed, rival: challenge) }
-                    }
+                        startChallenge(challenge)
+                    }.disabled(challengeInput.isEmpty)
                     if let challengeError { Text(challengeError).foregroundStyle(.red) }
-                } footer: {
-                    Text("今の問題は対戦問題に切り替わります。リンクをタップするとWeb版が開くので、アプリではここに貼り付けてください。タイムは自己申告の気軽な対戦です。")
+                } header: { Text("届いた挑戦を受ける") } footer: {
+                    Text("今の問題は対戦問題に切り替わります。タイムは自己申告の気軽な対戦です。")
                 }
             }
-            .navigationTitle("リンクで対戦")
+            .navigationTitle("友だちと対戦")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("閉じる") { showsChallenge = false } }
             }
         }.presentationDetents([.medium, .large])
+    }
+
+    private var challengeMessage: String {
+        "\(game.mode.title)・\(GameModel.timeString(TimeInterval(game.challenge?.seconds ?? 0)))・ヒント使用\(3 - game.hintsLeft)回。このタイムに挑戦！リンクを押すと同じ問題で始まるよ。"
     }
 
     private var header: some View {
@@ -613,7 +653,7 @@ struct GameView: View {
             message: game.completionMessage,
             verdict: game.verdict,
             challengeURL: game.challenge?.url,
-            challengeMessage: "\(game.mode.title)・\(GameModel.timeString(TimeInterval(game.challenge?.seconds ?? 0)))・ヒント使用\(3 - game.hintsLeft)回。このタイムに挑戦！アプリの「リンクで対戦」にリンクを貼り付けてね。",
+            challengeMessage: challengeMessage,
             shareText: game.shareText,
             next: nextPuzzle,
             retry: {
@@ -1192,7 +1232,7 @@ private struct ProgressCalendarView: View {
     }
 }
 
-#Preview { GameView() }
+#Preview { GameView(incomingChallenge: .constant(nil)) }
 
 struct DifficultySelector: View {
     let selected: GameMode

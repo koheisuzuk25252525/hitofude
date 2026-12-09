@@ -523,6 +523,13 @@ final class HitofudeTests: XCTestCase {
         XCTAssertNotNil(Challenge.parse("\(base)#c-e-0-0"))
     }
 
+    func testTappedChallengeLinksAreNotMistakenForLetters() throws {
+        // A Universal Link arrives as a URL; the app tries the letter first, then the challenge.
+        let url = try XCTUnwrap(URL(string: "https://minnano-idea.github.io/hitofude/#c-d-20261209-50"))
+        XCTAssertNil(LetterDestination(url: url))
+        XCTAssertEqual(Challenge.parse(url.absoluteString), Challenge(mode: .daily, seed: 20261209, seconds: 50))
+    }
+
     @MainActor
     func testChallengeRestoresRivalAndJudgesRoundedTimes() async throws {
         let name = "hitofude-tests-\(UUID())"
@@ -1517,16 +1524,32 @@ final class PublicLinkTests: XCTestCase {
         XCTAssertEqual(HitofudeLinks.privacy.absoluteString, "https://minnano-idea.github.io/hitofude/privacy.html")
         XCTAssertEqual(HitofudeLinks.support.absoluteString, "https://minnano-idea.github.io/hitofude/support.html")
         XCTAssertEqual(LetterDestination.compose.webURL.absoluteString, "https://minnano-idea.github.io/hitofude/letter.html?inApp=1")
-        let report = FeedbackDestination()
-        XCTAssertEqual(report.title, "フォームで送る")
-        XCTAssertEqual(report.url.absoluteString, "https://docs.google.com/forms/d/e/1FAIpQLSfTL588xw2OuYpiyKbB4_TfbRErp8OAjiPblSyufe8CBvb3hA/viewform")
+        XCTAssertEqual(HitofudeLinks.feedbackForm.absoluteString, "https://docs.google.com/forms/d/e/1FAIpQLSfTL588xw2OuYpiyKbB4_TfbRErp8OAjiPblSyufe8CBvb3hA/viewform")
     }
 
-    func testFeedbackGoesOnlyToTheForm() {
-        let report = FeedbackDestination()
-        XCTAssertEqual(report.url.scheme, "https")
-        XCTAssertEqual(report.url.host, "docs.google.com")
-        XCTAssertFalse(report.url.absoluteString.contains("mailto"))
-        XCTAssertFalse(report.footer.contains("メール"))
+    func testFeedbackIsPostedToTheGameForm() throws {
+        let report = FeedbackSubmission.report(category: "操作しづらい", note: "  止まった & 戻れない+?  \n", context: "ヒトフデ 1.0 (9)\nseed：1011")
+        XCTAssertEqual(report, "【操作しづらい】\n止まった & 戻れない+?\n\nヒトフデ 1.0 (9)\nseed：1011")
+        let request = FeedbackSubmission.request(category: "操作しづらい", report: report)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.absoluteString, "https://docs.google.com/forms/d/e/1FAIpQLSfTL588xw2OuYpiyKbB4_TfbRErp8OAjiPblSyufe8CBvb3hA/formResponse")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded; charset=utf-8")
+        let body = try XCTUnwrap(request.httpBody.flatMap { String(data: $0, encoding: .utf8) })
+        let fields = Dictionary(uniqueKeysWithValues: body.split(separator: "&").map { pair -> (String, String) in
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            return (parts[0], parts[1].removingPercentEncoding ?? "")
+        })
+        XCTAssertEqual(fields.count, 2, "only the kind and the report are sent")
+        XCTAssertEqual(fields["entry.2030270071"], "感想・要望")
+        XCTAssertEqual(fields["entry.1118396314"], report)
+        XCTAssertFalse(body.contains("+"), "a plus sign must stay a plus sign, not become a space")
+    }
+
+    func testFeedbackKindsMatchTheFormChoices() {
+        XCTAssertEqual(FeedbackSubmission.formKind("不具合"), "不具合")
+        XCTAssertEqual(FeedbackSubmission.formKind("操作しづらい"), "感想・要望")
+        XCTAssertEqual(FeedbackSubmission.formKind("難しすぎる"), "感想・要望")
+        XCTAssertEqual(FeedbackSubmission.formKind("よかった"), "感想・要望")
+        XCTAssertEqual(FeedbackSubmission.formKind("その他"), "その他")
     }
 }
