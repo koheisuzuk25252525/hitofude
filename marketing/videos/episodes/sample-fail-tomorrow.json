@@ -1,0 +1,14 @@
+{
+  "seed": 20261220,
+  "difficulty": "hard",
+  "type": "fail",
+  "ending": "tomorrow",
+  "answer": "A",
+  "theme": "dark",
+  "text": {
+    "fail": {
+      "hook": "あと少しなのに…\nここで詰んだ",
+      "retry": "どこで間違えた？"
+    }
+  }
+}

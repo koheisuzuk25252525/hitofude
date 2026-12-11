@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:#000}
+  canvas{display:block}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// 縦動画（1080×1920）の1コマを描く。make-video.mjs が setup(plan) のあと draw(秒) を呼んで1コマずつ撮る。
+// 色はアプリ（index.html の :root）と同じ。
+const THEMES = {
+  light: { bg:'#f8f3e8', fg:'#1f1d22', muted:'#7a7468', line:'#d9d2c3', cell:'#fffdf8', acc:'#e8553a', acc2:'#2a9d9b', acc3:'#f6b53a', ok:'#2a9d6b', pill:'#efe7d6', wrong:'#9a9388' },
+  dark:  { bg:'#1b1917', fg:'#f2ece0', muted:'#9a9388', line:'#3a3630', cell:'#262320', acc:'#ff7a5c', acc2:'#3fc0bd', acc3:'#ffc85a', ok:'#4fc08d', pill:'#2b2824', wrong:'#6d675e' },
+};
+const FONT = '"Noto Sans CJK JP","Hiragino Sans","Noto Sans JP",sans-serif';
+const W = 1080, H = 1920;
+const GRID_X = 90, GRID_Y = 640, GRID_W = 900;
+let P, C, cs;
+const ctx = document.getElementById('c').getContext('2d');
+
+function setup(plan){ P = plan; C = THEMES[plan.theme] || THEMES.light; cs = GRID_W / plan.size; }
+const clamp = (x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const ease = x=>1-Math.pow(1-clamp(x),3);
+const pop = (t,t0,d=0.25)=>{ const x=clamp((t-t0)/d); return x<1 ? 0.6+0.4*ease(x)+Math.sin(x*Math.PI)*0.12 : 1; };
+const center = ([r,c])=>[GRID_X+c*cs+cs/2, GRID_Y+r*cs+cs/2];
+
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+function text(s, x, y, size, color, weight=900, alpha=1, scale=1){
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x,y); ctx.scale(scale,scale);
+  ctx.font = `${weight} ${size}px ${FONT}`; ctx.fillStyle = color; ctx.textAlign='center'; ctx.textBaseline='middle';
+  const lines = String(s).split('\n'); const lh = size*1.25;
+  lines.forEach((l,i)=>ctx.fillText(l, 0, (i-(lines.length-1)/2)*lh));
+  ctx.restore();
+}
+
+// t 秒の時点で、線が通っているマスの並び（最後の1マスは途中まで）
+function routeAt(t){
+  const seq = []; let last = null;
+  for(const s of P.steps){
+    if(s.t > t) break;
+    if(s.kind==='add'){ seq.push({cell:s.cell, wrong:!!s.wrong, t:s.t}); last = s; }
+    else seq.pop();
+  }
+  return seq;
+}
+
+function draw(t){
+  const T = P.T;
+  ctx.fillStyle = C.bg; ctx.fillRect(0,0,W,H);
+  const seq = routeAt(t);
+  const done = T.complete && t >= T.complete;
+
+  // マス
+  for(let r=0;r<P.size;r++) for(let c=0;c<P.size;c++){
+    rr(GRID_X+c*cs+6, GRID_Y+r*cs+6, cs-12, cs-12, 22);
+    ctx.fillStyle = C.cell; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.line; ctx.stroke();
+  }
+  // 通ったマスを薄く塗る
+  seq.forEach((s,i)=>{
+    const [r,c] = s.cell;
+    rr(GRID_X+c*cs+6, GRID_Y+r*cs+6, cs-12, cs-12, 22);
+    ctx.globalAlpha = done ? 0.35 + 0.25*Math.sin(clamp((t-T.complete)/0.4)*Math.PI) : 0.18;
+    ctx.fillStyle = s.wrong ? C.wrong : (done ? C.ok : C.acc2); ctx.fill(); ctx.globalAlpha = 1;
+  });
+  // 線
+  if(seq.length){
+    const drawLine = (pts, color)=>{
+      if(pts.length<1) return;
+      ctx.lineCap='round'; ctx.lineJoin='round'; ctx.lineWidth = cs*0.24; ctx.strokeStyle = color;
+      ctx.beginPath(); ctx.moveTo(...pts[0]); pts.slice(1).forEach(p=>ctx.lineTo(...p)); ctx.stroke();
+    };
+    const pts = seq.map(s=>center(s.cell));
+    // 最後の1マスへは少しずつ伸ばす
+    const lastS = seq[seq.length-1];
+    if(pts.length>1){
+      const k = clamp((t-lastS.t)/0.12);
+      const [x0,y0] = pts[pts.length-2], [x1,y1] = pts[pts.length-1];
+      pts[pts.length-1] = [x0+(x1-x0)*k, y0+(y1-y0)*k];
+    }
+    const firstWrong = seq.findIndex(s=>s.wrong);
+    const lineColor = done ? C.ok : C.acc;
+    if(firstWrong<0) drawLine(pts, lineColor);
+    else { drawLine(pts.slice(0, firstWrong), lineColor); drawLine(pts.slice(firstWrong-1), C.wrong); }
+    // 先頭の丸
+    const head = pts[pts.length-1];
+    ctx.beginPath(); ctx.arc(head[0], head[1], cs*0.2, 0, Math.PI*2);
+    ctx.fillStyle = lastS.wrong ? C.wrong : lineColor; ctx.fill();
+  }
+  // 数字の手がかり
+  for(const cl of P.clues){
+    const [x,y] = center(cl.cell);
+    const hit = seq.find(s=>s.cell[0]===cl.cell[0]&&s.cell[1]===cl.cell[1]);
+    if(hit){
+      // 線が通った数字は丸で囲んで読みやすく
+      ctx.beginPath(); ctx.arc(x, y, cs*0.31, 0, Math.PI*2);
+      ctx.fillStyle = hit.wrong ? C.wrong : (done ? C.ok : C.acc); ctx.fill();
+    }
+    text(cl.value, x, y+2, cs*0.4, hit ? '#fff' : C.fg, 900);
+  }
+
+  // 行き止まり（失敗から型）
+  if(P.type==='fail' && T.deadEnd && t>=T.deadEnd && t<4.3){
+    const last = seq[seq.length-1];
+    if(last){ const [x,y]=center(last.cell); text('✕', x, y, cs*0.9, C.acc, 900, 0.9, pop(t,T.deadEnd)); }
+    text(P.text.deadEnd, W/2, 1700, 84, C.acc, 900, 1, pop(t,T.deadEnd));
+  }
+
+  // 分かれ道の A・B
+  if(t>=T.choice && t<T.reveal+ (P.ending==='answer'?0.4:99)){
+    for(const o of [P.choice.correct, P.choice.wrong]){
+      const [x,y] = center(o.cell);
+      const pulse = 1 + 0.06*Math.sin((t-T.choice)*8);
+      const isAns = t>=T.reveal && o===P.choice.correct && P.ending==='answer';
+      ctx.save(); ctx.translate(x,y); ctx.scale(pop(t,T.choice)*pulse, pop(t,T.choice)*pulse);
+      ctx.beginPath(); ctx.arc(0,0,cs*0.36,0,Math.PI*2);
+      ctx.fillStyle = isAns ? C.ok : C.acc3; ctx.fill();
+      ctx.restore();
+      text(o.label, x, y+2, cs*0.42, '#1f1d22', 900, 1, pop(t,T.choice)*pulse);
+    }
+  }
+
+  // 上の文字
+  if(t < T.hookEnd){
+    const a = clamp((T.hookEnd - t)/0.3);
+    text(P.text.hook, W/2, 400, P.type==='fail'?110:96, C.fg, 900, a, pop(t,0.05,0.35));
+  } else if(t < T.reveal){
+    if(P.type==='fail') text(P.text.retry, W/2, 300, 72, C.muted, 900, clamp((t-T.hookEnd)/0.2));
+    text(P.text.choice, W/2, P.type==='fail'?440:400, 120, C.fg, 900, 1, pop(t,T.choice));
+    // カウントダウン
+    T.count.forEach((tc,i)=>{ if(t>=tc && t<tc+0.8) text(String(3-i), W/2, 1720, 150, C.acc, 900, 1-clamp((t-tc-0.5)/0.3), pop(t,tc,0.2)); });
+  } else if(t < T.cta){
+    if(P.ending==='answer'){
+      text(P.text.answer, W/2, 360, 130, C.ok, 900, 1, pop(t,T.reveal));
+      text(P.text.reason, W/2, 1700, 56, C.muted, 700, clamp((t-T.reveal-0.3)/0.3));
+    } else {
+      text(P.text.tomorrow, W/2, 360, 100, C.acc, 900, 1, pop(t,T.reveal));
+      text(P.text.tomorrowSub, W/2, 1700, 68, C.fg, 900, clamp((t-T.reveal-0.3)/0.3));
+    }
+  }
+
+  // 最後の1秒：案内
+  if(t >= T.cta){
+    const a = ease((t-T.cta)/0.25);
+    ctx.globalAlpha = 0.93*a; ctx.fillStyle = C.bg; ctx.fillRect(0,0,W,H); ctx.globalAlpha = 1;
+    text(P.text.brand, W/2, 760, 170, C.acc, 900, a, pop(t,T.cta,0.3));
+    text(P.text.cta, W/2, 1060, 76, C.fg, 900, a);
+  }
+}
+window.setup = setup; window.draw = draw;
+</script>
+</body>
+</html>
