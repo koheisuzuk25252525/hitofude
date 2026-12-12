@@ -1,0 +1,25 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><style>
+html,body{margin:0;width:960px;height:1200px;background:#f6f1e6;font-family:"Noto Sans CJK JP",sans-serif;color:#222}
+.t{position:absolute;width:960px;text-align:center}
+#title{top:40px;font-size:68px;font-weight:700;letter-spacing:4px}
+#sub{top:124px;font-size:40px;font-weight:700;color:#e05a3a;white-space:pre}
+#grid{position:absolute;left:104px;top:211px;width:753px;height:753px;box-sizing:border-box;border:5px solid #222;border-radius:14px;
+  background:#fdfbf6;display:grid;overflow:hidden}
+.c{border-right:2.5px solid #d9d2c5;border-bottom:2.5px solid #d9d2c5;display:flex;align-items:center;justify-content:center;font-size:62px;font-weight:700}
+.c.r{color:#e05a3a}
+#l1{top:996px;font-size:37px;font-weight:700}
+#l2{top:1058px;font-size:30px;color:#8a857e}
+#h{top:1130px;font-size:27px;color:#8a857e}
+</style></head><body>
+<div class="t" id="title">ヒトフデ</div><div class="t" id="sub"></div><div id="grid"></div>
+<div class="t" id="l1">1から36まで、となりのマスへ一筆でつなごう</div>
+<div class="t" id="l2">たて・よこに進む／すべてのマスを1回ずつ通る</div>
+<div class="t" id="h">@MinnanoIdeaGame</div>
+<script>
+const D=__DATA__;document.getElementById('sub').textContent=D.label;
+const g=document.getElementById('grid');const N=D.size;g.style.gridTemplate=`repeat(${N},1fr)/repeat(${N},1fr)`;
+const at={};for(const c of D.clues)at[c.row+','+c.column]=c.value;
+for(let r=0;r<N;r++)for(let c=0;c<N;c++){const e=document.createElement('div');e.className='c';const v=at[r+','+c];
+ if(v!==undefined){e.textContent=v;if(v===1||v===N*N)e.classList.add('r')}
+ if(c===N-1)e.style.borderRight='none';if(r===N-1)e.style.borderBottom='none';g.appendChild(e)}
+</script></body></html>
