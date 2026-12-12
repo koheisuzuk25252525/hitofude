@@ -16,10 +16,11 @@ html,body{margin:0;width:960px;height:1200px;background:#f6f1e6;font-family:"Not
 <div class="t" id="l2">たて・よこに進む／すべてのマスを1回ずつ通る</div>
 <div class="t" id="h">@MinnanoIdeaGame</div>
 <script>
-const D=__DATA__;document.getElementById('sub').textContent=D.label;
+(()=>{const D=__DATA__;document.getElementById('sub').textContent=D.label;
 const g=document.getElementById('grid');const N=D.size;g.style.gridTemplate=`repeat(${N},1fr)/repeat(${N},1fr)`;
 const at={};for(const c of D.clues)at[c.row+','+c.column]=c.value;
 for(let r=0;r<N;r++)for(let c=0;c<N;c++){const e=document.createElement('div');e.className='c';const v=at[r+','+c];
  if(v!==undefined){e.textContent=v;if(v===1||v===N*N)e.classList.add('r')}
  if(c===N-1)e.style.borderRight='none';if(r===N-1)e.style.borderBottom='none';g.appendChild(e)}
+})();
 </script></body></html>
