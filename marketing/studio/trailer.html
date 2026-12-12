@@ -67,7 +67,7 @@ function drawScene(s, lt) {
     if (s.label) pill(s.label, W / 2, y0 - 230, 44, C.acc, '#111');
     const lines = s.lines;
     lines.forEach((ln, i) => {
-      const p = ease((lt - 0.12 * i) / 0.4);
+      const p = ease((lt - (ln.at ?? 0.12 * i)) / 0.4);
       g.save(); g.globalAlpha *= p; g.translate(0, (1 - p) * 40);
       text(ln.t, W / 2, y0 + (ln.dy ?? i * 140), ln.size || 96, ln.acc ? C.acc : C.ink);
       g.restore();

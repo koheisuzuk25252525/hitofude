@@ -1,0 +1,6 @@
+{
+  "pops": [0.3],
+  "scenes": [
+    { "type": "text", "dur": 2.5, "y": 800, "label": "きのうの装置の答え", "lines": [ { "t": "8 → 17", "size": 170, "acc": true } ], "sub": "倍にして 1 たす", "subDy": 200 }
+  ]
+}

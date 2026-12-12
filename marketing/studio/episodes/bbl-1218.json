@@ -1,0 +1,10 @@
+{
+  "pops": [9.0],
+  "scenes": [
+    { "type": "text", "dur": 2.4, "y": 820, "label": "ブラックボックス研究所", "lines": [ { "t": "この装置の法則、", "size": 96 }, { "t": "わかる？", "size": 130, "acc": true, "dy": 160 } ] },
+    { "type": "game", "dur": 2.6, "title": " ", "caption": "謎の装置の法則を\n実験で当てるゲーム", "capSize": 68, "img": "bbl_play.png", "focus": [0.5, 0.15] },
+    { "type": "text", "dur": 4.0, "y": 640, "lines": [ { "t": "3 → 7", "size": 150, "at": 0.1 }, { "t": "5 → 11", "size": 150, "at": 1.1, "dy": 230 }, { "t": "10 → 21", "size": 150, "at": 2.1, "dy": 460 } ] },
+    { "type": "text", "dur": 2.6, "y": 760, "lines": [ { "t": "では 8 は？", "size": 150, "acc": true } ], "sub": "正解は明日の動画で！\nコメントで予想してね", "subDy": 230 },
+    { "type": "text", "dur": 1.6, "y": 820, "lines": [ { "t": "ブラックボックス研究所", "size": 80 }, { "t": "もうすぐ公開", "size": 96, "acc": true, "dy": 140 } ] }
+  ]
+}
