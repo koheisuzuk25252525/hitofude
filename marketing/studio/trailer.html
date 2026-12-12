@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// 縦動画（1080×1920）の1コマを描く。scenes は make-trailer.mjs から渡す。
+const W = 1080, H = 1920;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const C = { bg: '#0e1530', bg2: '#16204a', ink: '#ffffff', sub: '#b9c3e6', acc: '#ffd23f', blue: '#3a67ff', red: '#ff5a5a' };
+const FONT = '"Noto Sans CJK JP","Hiragino Sans",sans-serif';
+let EP = null; const IMG = {};
+const ease = x => x < 0 ? 0 : x > 1 ? 1 : 1 - Math.pow(1 - x, 3);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+
+window.setup = async (ep) => {
+  EP = ep;
+  const names = new Set();
+  for (const s of ep.scenes) { if (s.img) names.add(s.img); for (const c of (s.cards || [])) names.add(c.img); }
+  await Promise.all([...names].map(n => new Promise((ok, ng) => { const im = new Image(); im.onload = () => { IMG[n] = im; ok(); }; im.onerror = ng; im.src = 'img/' + n; })));
+  await document.fonts.load('900 80px "Noto Sans CJK JP"');
+};
+
+function bg(t) {
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, C.bg2); gr.addColorStop(1, C.bg);
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,255,255,0.045)'; g.lineWidth = 2;
+  const off = (t * 20) % 90;
+  for (let x = -90 + off; x < W; x += 90) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  for (let y = -90 + off; y < H; y += 90) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+}
+function text(s, x, y, size, color, weight = 900, align = 'center') {
+  g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle';
+  String(s).split('\n').forEach((line, i) => g.fillText(line, x, y + i * size * 1.3));
+}
+function pill(s, x, y, size, fill, color) {
+  g.font = `900 ${size}px ${FONT}`; const w = g.measureText(s).width + size * 1.4, h = size * 1.7;
+  g.fillStyle = fill; rr(x - w / 2, y - h / 2, w, h, h / 2); g.fill();
+  g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s, x, y + 2);
+}
+function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function phone(im, cx, top, w, zoom, focus) {
+  const h = w * im.height / im.width;
+  g.save();
+  g.shadowColor = 'rgba(0,0,0,0.55)'; g.shadowBlur = 50; g.shadowOffsetY = 20;
+  g.fillStyle = '#05070f'; rr(cx - w / 2 - 14, top - 14, w + 28, h + 28, 60); g.fill();
+  g.restore();
+  g.save(); rr(cx - w / 2, top, w, h, 48); g.clip();
+  const fx = (focus ? focus[0] : 0.5), fy = (focus ? focus[1] : 0.5);
+  const sw = im.width / zoom, sh = im.height / zoom;
+  const sx = (im.width - sw) * fx, sy = (im.height - sh) * fy;
+  g.drawImage(im, sx, sy, sw, sh, cx - w / 2, top, w, h);
+  g.restore();
+  return h;
+}
+function tapMark(x, y, p) {
+  if (p < 0 || p > 1) return;
+  g.save(); g.globalAlpha = 1 - p; g.strokeStyle = C.acc; g.lineWidth = 10;
+  g.beginPath(); g.arc(x, y, 30 + 70 * p, 0, Math.PI * 2); g.stroke();
+  g.globalAlpha = 0.9 * (1 - p); g.fillStyle = C.acc; g.beginPath(); g.arc(x, y, 26, 0, Math.PI * 2); g.fill(); g.restore();
+}
+
+function drawScene(s, lt) {
+  const d = s.dur, inP = ease(lt / 0.35), outP = clamp((lt - (d - 0.2)) / 0.2);
+  g.save(); g.globalAlpha = inP * (1 - outP);
+  if (s.type === 'text') {
+    const y0 = s.y || 820;
+    if (s.label) pill(s.label, W / 2, y0 - 230, 44, C.acc, '#111');
+    const lines = s.lines;
+    lines.forEach((ln, i) => {
+      const p = ease((lt - 0.12 * i) / 0.4);
+      g.save(); g.globalAlpha *= p; g.translate(0, (1 - p) * 40);
+      text(ln.t, W / 2, y0 + (ln.dy ?? i * 140), ln.size || 96, ln.acc ? C.acc : C.ink);
+      g.restore();
+    });
+    if (s.sub) text(s.sub, W / 2, y0 + (s.subDy || lines.length * 140 + 40), 46, C.sub, 700);
+  } else if (s.type === 'game') {
+    if (s.label) pill(s.label, W / 2, 150, 40, s.labelColor || C.acc, '#111');
+    if (s.title.trim()) {
+      text(s.title, W / 2, 268, s.titleSize || 104, C.ink);
+      text(s.caption, W / 2, 400, s.capSize || 52, C.sub, 700);
+    } else {
+      // 予告：見出しなしで、ひとことを大きく
+      const lines = s.caption.split('\n').length;
+      text(s.caption, W / 2, lines > 1 ? 250 : 320, s.capSize || 66, C.ink);
+    }
+    const im = IMG[s.img];
+    const slide = (1 - inP) * 120;
+    const z = (s.zoom || [1, 1.08]); const zoom = z[0] + (z[1] - z[0]) * clamp(lt / d);
+    const pw = s.w || 640, top = 520 + slide;
+    phone(im, W / 2, top, pw, zoom, s.focus);
+    for (const tp of (s.taps || [])) tapMark(W / 2 - pw / 2 + tp.x * pw, top + tp.y * pw * im.height / im.width, (lt - tp.t) / 0.6);
+    if (s.tag) pill(s.tag, W / 2, top + pw * im.height / im.width + 10, 40, '#ffffff', '#111');
+  } else if (s.type === 'pick') {
+    text(s.title, W / 2, 230, 96, C.ink);
+    if (s.caption) text(s.caption, W / 2, 360, 50, C.sub, 700);
+    const n = s.cards.length, cw = 300, gap = 40, x0 = W / 2 - (n * cw + (n - 1) * gap) / 2;
+    s.cards.forEach((c, i) => {
+      const p = ease((lt - 0.15 * i) / 0.45);
+      const im = IMG[c.img], ch = cw * im.height / im.width, x = x0 + i * (cw + gap) + cw / 2, top = 560 + (1 - p) * 80;
+      g.save(); g.globalAlpha *= p;
+      phone(im, x, top, cw, 1, null);
+      pill(c.num, x, top - 20, 60, C.acc, '#111');
+      text(c.name, x, top + ch + 70, c.nameSize || 46, C.ink);
+      if (c.sub) text(c.sub, x, top + ch + 130, 34, C.sub, 700);
+      g.restore();
+    });
+    if (s.foot) text(s.foot, W / 2, s.footY || 1560, 60, C.acc);
+  }
+  g.restore();
+}
+
+window.draw = (t) => {
+  bg(t);
+  let acc = 0;
+  for (const s of EP.scenes) {
+    if (t >= acc && t < acc + s.dur) drawScene(s, t - acc);
+    acc += s.dur;
+  }
+  if (EP.watermark) { g.globalAlpha = 0.75; text(EP.watermark, W / 2, H - 70, 34, C.sub, 700); g.globalAlpha = 1; }
+  return cv.toDataURL('image/jpeg', 0.9);
+};
+</script></body></html>

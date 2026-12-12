@@ -1,0 +1,16 @@
+{
+  "pops": [2.6, 23.3],
+  "scenes": [
+    { "type": "text", "dur": 2.6, "y": 860, "lines": [ { "t": "毎日1問の一筆書きを", "size": 84 }, { "t": "出しているのは…", "size": 84 } ] },
+    { "type": "text", "dur": 2.6, "y": 800, "lines": [ { "t": "ゲーム化計画", "size": 130, "acc": true }, { "t": "みんなのアイデア", "size": 100, "dy": 170 } ], "sub": "いろんなゲームを作っている工房です", "subDy": 330 },
+    { "type": "game", "dur": 3.0, "label": "毎日1問 ・ アプリ審査中", "title": "ヒトフデ", "caption": "数字をたよりに、全部のマスを一筆で", "img": "hitofude.png", "focus": [0.5, 0.3] },
+    { "type": "game", "dur": 3.0, "label": "もうすぐ公開", "title": "ブラックボックス研究所", "titleSize": 88, "caption": "謎の装置の法則を、実験で当てる", "img": "bbl_play.png", "focus": [0.5, 0.2] },
+    { "type": "game", "dur": 3.0, "label": "試作中", "labelColor": "#9fb4ff", "title": "消えた文字の碑文", "caption": "辞書なしで、失われた文字を読み解く", "img": "hibun.png", "focus": [0.5, 0.5] },
+    { "type": "game", "dur": 3.0, "label": "試作中", "labelColor": "#9fb4ff", "title": "技喰い", "caption": "敵の技を喰らって、自分の技にする", "img": "waza_eat.png", "focus": [0.5, 0.45] },
+    { "type": "game", "dur": 3.0, "label": "試作中", "labelColor": "#9fb4ff", "title": "ヒトツナワ", "caption": "1台のスマホを囲んで、絵合わせ綱引き", "img": "tsuna_play2.png", "focus": [0.5, 0.5] },
+    { "type": "game", "dur": 3.0, "label": "試作中", "labelColor": "#9fb4ff", "title": "閉館後の美術館", "caption": "防犯カメラの映像から、犯人を見つける", "img": "bijutsu_play.png", "focus": [0.5, 0.4] },
+    { "type": "pick", "dur": 6.0, "title": "次に作るのは、どれ？", "caption": "みんなの声で決めます",
+      "cards": [ { "num": "①", "img": "tsuna_play2.png", "name": "ヒトツナワ" }, { "num": "②", "img": "hibun.png", "name": "消えた文字の碑文", "nameSize": 36 }, { "num": "③", "img": "waza_eat.png", "name": "技喰い" } ],
+      "foot": "コメントで番号を教えて", "footY": 1420 }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+ "pops": [
+  0.1,
+  11.2
+ ],
+ "scenes": [
+  {
+   "type": "text",
+   "dur": 2.2,
+   "y": 820,
+   "label": "次に作るのはどれ？ 候補①",
+   "lines": [
+    {
+     "t": "ヒトツナワ",
+     "size": 130,
+     "acc": true
+    }
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "スマホを机に置いて\nみんなで囲む",
+   "capSize": 68,
+   "img": "tsuna_title.png",
+   "focus": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "まんなかと自分のカード\n同じ絵は、ひとつだけ",
+   "capSize": 68,
+   "img": "tsuna_play.png",
+   "focus": [
+    0.5,
+    0.5
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "先に見つけてタップ\n綱を引いたら勝ち",
+   "capSize": 68,
+   "img": "tsuna_play2.png",
+   "focus": [
+    0.5,
+    0.5
+   ],
+   "taps": [
+    {
+     "x": 0.32,
+     "y": 0.88,
+     "t": 0.9
+    },
+    {
+     "x": 0.62,
+     "y": 0.79,
+     "t": 1.9
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "dur": 3.4,
+   "y": 780,
+   "lines": [
+    {
+     "t": "作ってほしかったら",
+     "size": 80
+    },
+    {
+     "t": "コメントで「①」",
+     "size": 110,
+     "acc": true,
+     "dy": 160
+    }
+   ],
+   "sub": "いちばん声が多かったゲームを\n次に作ります",
+   "subDy": 330
+  }
+ ]
+}

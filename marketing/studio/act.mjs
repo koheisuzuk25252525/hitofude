@@ -1,0 +1,16 @@
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const [,, file, out, script] = process.argv;
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2.77, hasTouch: true, locale:'ja-JP' });
+p.on('pageerror', e => console.log('ERR', e.message));
+await p.route(/^https?:\/\//, r => r.abort());
+await p.goto('file://' + file);
+await p.waitForTimeout(1000);
+let n = 1;
+const shot = async () => { await p.screenshot({ path: `${out}_${n++}.png` }); };
+const clickText = async (t) => { await p.getByText(t, { exact: false }).first().click({ timeout: 3000 }); };
+const wait = ms => p.waitForTimeout(ms);
+await eval('(async()=>{' + script + '})()');
+await b.close();

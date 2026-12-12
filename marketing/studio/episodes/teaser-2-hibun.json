@@ -1,0 +1,90 @@
+{
+ "pops": [
+  0.1,
+  11.2
+ ],
+ "scenes": [
+  {
+   "type": "text",
+   "dur": 2.2,
+   "y": 820,
+   "label": "次に作るのはどれ？ 候補②",
+   "lines": [
+    {
+     "t": "消えた文字の碑文",
+     "size": 104,
+     "acc": true
+    }
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "辞書はない。あるのは\n壁の絵と、読めない文字",
+   "capSize": 68,
+   "img": "hibun.png",
+   "focus": [
+    0.5,
+    0.2
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "記号の意味を予想して\nメモしていく",
+   "capSize": 68,
+   "img": "hibun_memo.png",
+   "focus": [
+    0.5,
+    0.8
+   ],
+   "taps": [
+    {
+     "x": 0.5,
+     "y": 0.62,
+     "t": 0.8
+    }
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "全部当たったときだけ\n意味が確定する",
+   "capSize": 68,
+   "img": "hibun_check.png",
+   "focus": [
+    0.5,
+    0.6
+   ],
+   "taps": [
+    {
+     "x": 0.5,
+     "y": 0.78,
+     "t": 1.4
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "dur": 3.4,
+   "y": 780,
+   "lines": [
+    {
+     "t": "作ってほしかったら",
+     "size": 80
+    },
+    {
+     "t": "コメントで「②」",
+     "size": 110,
+     "acc": true,
+     "dy": 160
+    }
+   ],
+   "sub": "いちばん声が多かったゲームを\n次に作ります",
+   "subDy": 330
+  }
+ ]
+}

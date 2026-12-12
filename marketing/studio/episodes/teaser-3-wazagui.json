@@ -1,0 +1,80 @@
+{
+ "pops": [
+  0.1,
+  11.2
+ ],
+ "scenes": [
+  {
+   "type": "text",
+   "dur": 2.2,
+   "y": 820,
+   "label": "次に作るのはどれ？ 候補③",
+   "lines": [
+    {
+     "t": "技喰い",
+     "size": 150,
+     "acc": true
+    }
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "「得意」を持たない\nひとりの少年の物語",
+   "capSize": 68,
+   "img": "waza_title.png",
+   "focus": [
+    0.5,
+    0.3
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "敵の技を、待って……",
+   "capSize": 68,
+   "img": "waza_attack.png",
+   "focus": [
+    0.5,
+    0.35
+   ]
+  },
+  {
+   "type": "game",
+   "dur": 3.0,
+   "title": " ",
+   "caption": "喰らって\n自分の技にする",
+   "capSize": 68,
+   "img": "waza_eat.png",
+   "focus": [
+    0.5,
+    0.45
+   ],
+   "zoom": [
+    1.0,
+    1.18
+   ]
+  },
+  {
+   "type": "text",
+   "dur": 3.4,
+   "y": 780,
+   "lines": [
+    {
+     "t": "作ってほしかったら",
+     "size": 80
+    },
+    {
+     "t": "コメントで「③」",
+     "size": 110,
+     "acc": true,
+     "dy": 160
+    }
+   ],
+   "sub": "いちばん声が多かったゲームを\n次に作ります",
+   "subDy": 330
+  }
+ ]
+}
