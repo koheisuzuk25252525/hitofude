@@ -1,5 +1,5 @@
 // Xの「きょうの1問」用の画像（960×1200）を作る。問題はアプリ・Web版と同じ生成器で、日付のseedから作るので、
-// 遊ぶリンク https://minnano-idea.github.io/hitofude/#c-d-YYYYMMDD-300 と同じ問題になる。
+// 遊ぶリンク https://minnano-idea.github.io/hitofude/#c-d-YYYYMMDD-30 と同じ問題になる。
 // 使い方：node marketing/x-daily/make-x-image.mjs 2026-12-14 [2026-12-20]
 //   → marketing/x-daily/output/2026-12-14.jpg と、投稿文 2026-12-14.txt を作る（終わりの日付を付けるとその日まで毎日分）
 // 必要なもの：Node.js、Playwright（Chromium）
@@ -49,8 +49,8 @@ for (const d of days) {
   const text = [
     `きょうの1問 第${n}問（${m}/${day}）`,
     '1から36まで、たて・よこのとなりのマスへ一筆でつなごう。すべてのマスを1回ずつ通ります。',
-    '目標は5分。ここでそのまま遊べます👇',
-    `https://minnano-idea.github.io/hitofude/#c-d-${seed}-300`,
+    '目標は30秒。ここでそのまま遊べます👇',
+    `https://minnano-idea.github.io/hitofude/#c-d-${seed}-30`,
     '解けたら、友だちに送って勝負してみて',
     '#ヒトフデ #パズル #脳トレ',
   ].join('\n');
